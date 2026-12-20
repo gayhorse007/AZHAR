@@ -145,3 +145,5 @@ Robinhood Chain mainnet (4663), block 26673967. Full record: `contracts/deployme
 | LUMA (L40S) | `0xB056721002fBd8594Cea7daDAB154284bba2859D` |
 
 Owner: `0x68080cDadFd3D3EC6A6aF0662dC14A6121FDD7e5`. The contracts are unaudited; see `SECURITY.md`.
+
+Source is verified on Sourcify (`exact_match` for all five): `https://repo.sourcify.dev/4663/0xD5F976509AcB64369BC42Fbc23Cde0965D045458`. Blockscout's verification API sat behind a Cloudflare bot check during deployment, so verification was submitted to Sourcify instead.
