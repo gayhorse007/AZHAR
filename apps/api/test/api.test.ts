@@ -1,0 +1,241 @@
+import type { AddressInfo } from "node:net";
+import type { Server } from "node:http";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { createApp } from "../src/app.js";
+import { ConfigError, loadConfig, parseOrigins } from "../src/config.js";
+
+const WEB = "https://azhar.example.app";
+const TOKEN = "test-token-0123456789abcdef";
+// Dummy key of repeated bytes: valid format only, never used on-chain.
+const TEST_KEY = `0x${"11".repeat(32)}`;
+
+interface UpstreamCall {
+  url: string;
+  method: string;
+  headers: Record<string, string>;
+  body: string | undefined;
+}
+
+async function start(env: NodeJS.ProcessEnv, calls: UpstreamCall[] = [], logs: string[] = []) {
+  const config = loadConfig({ CORS_ALLOWED_ORIGINS: `${WEB}, http://localhost:3000`, RH_RPC_URL: "http://127.0.0.1:9", ...env });
+  const fetchImpl = async (url: string, init?: RequestInit) => {
+    const headers: Record<string, string> = {};
+    new Headers(init?.headers).forEach((v, k) => (headers[k] = v));
+    calls.push({
+      url,
+      method: init?.method ?? "GET",
+      headers,
+      body: init?.body ? Buffer.from(init.body as Uint8Array).toString() : undefined,
+    });
+    if (url.endsWith("/instances") && !headers["payment-signature"]) {
+      return new Response(JSON.stringify({ error: "payment required" }), {
+        status: 402,
+        headers: { "content-type": "application/json", "PAYMENT-REQUIRED": "eyJ4NDAyVmVyc2lvbiI6Mn0=", "set-cookie": "a=b" },
+      });
+    }
+    return new Response(JSON.stringify({ open: ["h100"], data: [] }), {
+      status: 200,
+      headers: { "content-type": "application/json", "set-cookie": "tracking=1", "PAYMENT-RESPONSE": "receipt" },
+    });
+  };
+  const server = createApp(config, { fetchImpl, log: (l) => logs.push(l) });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  return { server, base, config };
+}
+
+const stop = (s: Server) => new Promise<void>((r) => s.close(() => r()));
+
+describe("config", () => {
+  it("refuses a private key without both opt-ins", () => {
+    expect(() => loadConfig({ AGENT_PRIVATE_KEY: TEST_KEY })).toThrow(ConfigError);
+    expect(() => loadConfig({ AGENT_PRIVATE_KEY: TEST_KEY, ALLOW_REMOTE_SIGNING: "true" })).toThrow(/MCP_AUTH_TOKEN/);
+    expect(() => loadConfig({ AGENT_PRIVATE_KEY: TEST_KEY, MCP_AUTH_TOKEN: TOKEN })).toThrow(/ALLOW_REMOTE_SIGNING/);
+    expect(() => loadConfig({ AGENT_PRIVATE_KEY: "0x12", ALLOW_REMOTE_SIGNING: "true", MCP_AUTH_TOKEN: TOKEN })).toThrow(
+      /32-byte/,
+    );
+  });
+
+  it("enables signing only with key, flag and token", () => {
+    const c = loadConfig({ AGENT_PRIVATE_KEY: TEST_KEY, ALLOW_REMOTE_SIGNING: "true", MCP_AUTH_TOKEN: TOKEN });
+    expect(c.remoteSigning).toBe(true);
+    expect(c.mcpEnv.privateKey).toBe(TEST_KEY);
+    const off = loadConfig({ ALLOW_REMOTE_SIGNING: "true", MCP_AUTH_TOKEN: TOKEN });
+    expect(off.remoteSigning).toBe(false);
+    expect(off.mcpEnv.privateKey).toBeUndefined();
+  });
+
+  it("validates port, token and origins", () => {
+    expect(loadConfig({}).port).toBe(8080);
+    expect(loadConfig({ PORT: "3001" }).port).toBe(3001);
+    expect(loadConfig({}).host).toBe("0.0.0.0");
+    expect(() => loadConfig({ PORT: "abc" })).toThrow(/PORT/);
+    expect(() => loadConfig({ MCP_AUTH_TOKEN: "short" })).toThrow(/at least/);
+    expect([...parseOrigins(" https://a.com/ ,http://localhost:3000")]).toEqual(["https://a.com", "http://localhost:3000"]);
+    expect(() => parseOrigins("*")).toThrow(/exact/);
+    expect(() => parseOrigins("https://*.vercel.app")).toThrow(/exact/);
+    expect(() => parseOrigins("not a url")).toThrow(/invalid/);
+  });
+});
+
+describe("http api", () => {
+  const calls: UpstreamCall[] = [];
+  const logs: string[] = [];
+  let server: Server;
+  let base: string;
+
+  beforeAll(async () => {
+    ({ server, base } = await start({}, calls, logs));
+  });
+  afterAll(() => stop(server));
+
+  it("GET /health", async () => {
+    const r = await fetch(`${base}/health`);
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ ok: true });
+  });
+
+  it("allows listed origins and exposes x402 headers", async () => {
+    const r = await fetch(`${base}/health`, { headers: { origin: WEB } });
+    expect(r.headers.get("access-control-allow-origin")).toBe(WEB);
+    const exposed = r.headers.get("access-control-expose-headers") ?? "";
+    for (const h of ["PAYMENT-REQUIRED", "PAYMENT-RESPONSE", "X-PAYMENT-RESPONSE"]) expect(exposed).toContain(h);
+  });
+
+  it("refuses other origins, including on preflight", async () => {
+    const r = await fetch(`${base}/api/texel/gpus`, { headers: { origin: "https://evil.example" } });
+    expect(r.status).toBe(403);
+    expect(r.headers.get("access-control-allow-origin")).toBeNull();
+    const pre = await fetch(`${base}/api/texel/instances`, {
+      method: "OPTIONS",
+      headers: { origin: "https://evil.example", "access-control-request-method": "POST" },
+    });
+    expect(pre.status).toBe(403);
+  });
+
+  it("answers preflight for x402 headers and refuses unknown headers", async () => {
+    const ok = await fetch(`${base}/api/texel/instances`, {
+      method: "OPTIONS",
+      headers: {
+        origin: "http://localhost:3000",
+        "access-control-request-method": "POST",
+        "access-control-request-headers": "content-type, payment-signature, x-payment",
+      },
+    });
+    expect(ok.status).toBe(204);
+    expect(ok.headers.get("access-control-allow-headers")).toContain("payment-signature");
+    const bad = await fetch(`${base}/api/texel/instances`, {
+      method: "OPTIONS",
+      headers: { origin: WEB, "access-control-request-method": "POST", "access-control-request-headers": "x-api-key" },
+    });
+    expect(bad.status).toBe(403);
+  });
+
+  it("proxies GET /api/texel/gpus with the query and without cookies", async () => {
+    calls.length = 0;
+    const r = await fetch(`${base}/api/texel/gpus?region=us`, { headers: { origin: WEB, cookie: "session=secret" } });
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ open: ["h100"], data: [] });
+    expect(calls[0]!.url).toBe("https://texel.run/api/v1/gpus?region=us");
+    expect(calls[0]!.headers.cookie).toBeUndefined();
+    expect(r.headers.get("set-cookie")).toBeNull();
+    expect(r.headers.get("payment-response")).toBe("receipt");
+    expect(r.headers.get("access-control-allow-origin")).toBe(WEB);
+  });
+
+  it("forwards the x402 challenge and the payment signature", async () => {
+    calls.length = 0;
+    const body = JSON.stringify({ gpu: "h100", minutes: 10 });
+    const first = await fetch(`${base}/api/texel/instances`, {
+      method: "POST",
+      headers: { origin: WEB, "content-type": "application/json" },
+      body,
+    });
+    expect(first.status).toBe(402);
+    expect(first.headers.get("payment-required")).toBe("eyJ4NDAyVmVyc2lvbiI6Mn0=");
+    expect(first.headers.get("set-cookie")).toBeNull();
+
+    const second = await fetch(`${base}/api/texel/instances`, {
+      method: "POST",
+      headers: { origin: WEB, "content-type": "application/json", "payment-signature": "signed-payload" },
+      body,
+    });
+    expect(second.status).toBe(200);
+    expect(calls[1]!.method).toBe("POST");
+    expect(calls[1]!.body).toBe(body);
+    expect(calls[1]!.headers["payment-signature"]).toBe("signed-payload");
+  });
+
+  it("rejects bad paths, methods and bodies", async () => {
+    for (const p of ["..%2f..%2fadmin", "%2e%2e/admin", "x%2f..%2f..%2fadmin", "%5c..%5cadmin", "%2fetc", "a%00b", "%zz"]) {
+      expect([400, 404], p).toContain((await fetch(`${base}/api/texel/${p}`)).status);
+    }
+    expect(calls.some((c) => /admin|etc/.test(c.url))).toBe(false);
+    // Normalised by the URL parser to /api/texel/b: still inside the upstream prefix.
+    calls.length = 0;
+    await fetch(`${base}/api/texel/a/../b`);
+    expect(calls[0]?.url).toBe("https://texel.run/api/v1/b");
+    calls.length = 0;
+    expect((await fetch(`${base}/api/texel/gpus`, { method: "DELETE" })).status).toBe(405);
+    const form = await fetch(`${base}/api/texel/instances`, {
+      method: "POST",
+      headers: { "content-type": "text/plain" },
+      body: "x",
+    });
+    expect(form.status).toBe(415);
+    const big = await fetch(`${base}/api/texel/instances`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ pad: "x".repeat(70_000) }),
+    });
+    expect(big.status).toBe(413);
+  });
+
+  it("serves MCP over Streamable HTTP", async () => {
+    const client = new Client({ name: "test", version: "0.0.0" });
+    await client.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`)));
+    const { tools } = await client.listTools();
+    expect(tools.map((t) => t.name)).toContain("seed_pol");
+    expect(client.getInstructions()).toMatch(/confirm=true/);
+    await client.close();
+    expect((await fetch(`${base}/mcp`)).status).toBe(405);
+  });
+
+  it("never logs paths, ids or headers", () => {
+    const joined = logs.join("\n");
+    expect(joined).not.toMatch(/signed-payload|session=secret|region=us|instances/);
+    expect(joined).toMatch(/GET \/api\/texel\/\* 200/);
+  });
+});
+
+describe("mcp auth", () => {
+  let server: Server;
+  let base: string;
+  beforeAll(async () => {
+    ({ server, base } = await start({ MCP_AUTH_TOKEN: TOKEN }));
+  });
+  afterAll(() => stop(server));
+
+  it("requires the bearer token when configured", async () => {
+    const init = { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} };
+    const headers = { "content-type": "application/json", accept: "application/json, text/event-stream" };
+    expect((await fetch(`${base}/mcp`, { method: "POST", headers, body: JSON.stringify(init) })).status).toBe(401);
+    const wrong = await fetch(`${base}/mcp`, {
+      method: "POST",
+      headers: { ...headers, authorization: "Bearer nope" },
+      body: JSON.stringify(init),
+    });
+    expect(wrong.status).toBe(401);
+
+    const client = new Client({ name: "test", version: "0.0.0" });
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(`${base}/mcp`), {
+        requestInit: { headers: { authorization: `Bearer ${TOKEN}` } },
+      }),
+    );
+    expect((await client.listTools()).tools.length).toBeGreaterThan(0);
+    await client.close();
+  });
+});

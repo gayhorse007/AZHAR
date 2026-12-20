@@ -14,6 +14,28 @@ import { buildRedeemToVendor, orderRef as makeOrderRef } from "./tx.js";
 import { base64Decode, sameAddress, type FetchLike, type TxExecutor } from "./util.js";
 import type { SkuInput } from "./vault.js";
 
+let texelApiBase: string = TEXEL_API;
+
+/**
+ * Route Texel calls through another base URL, e.g. a stateless proxy that adds CORS headers
+ * (`https://api.example.com/api/texel`). Payment requirements are still verified here, in the client, so a
+ * proxy cannot redirect the payment: `payTo` must be Texel Credits and the amount must be within `maxUsdg`.
+ * Call with no argument to go back to Texel directly.
+ */
+export function setTexelApiBase(base?: string): void {
+  if (!base) {
+    texelApiBase = TEXEL_API;
+    return;
+  }
+  const u = new URL(base);
+  if (u.protocol !== "https:" && u.protocol !== "http:") throw new Error("Texel API base must be an http(s) URL");
+  texelApiBase = base.replace(/\/+$/, "");
+}
+
+export function getTexelApiBase(): string {
+  return texelApiBase;
+}
+
 /** Minimal EIP-712 signer accepted by @x402/evm (a viem LocalAccount satisfies it). */
 export interface X402Signer {
   readonly address: Address;
@@ -36,7 +58,7 @@ export interface TexelGpu {
 
 /** GET https://texel.run/api/v1/gpus (no key). */
 export async function listTexelGpus(fetchImpl: FetchLike = fetch): Promise<TexelGpu[]> {
-  const res = await fetchImpl(`${TEXEL_API}/gpus`);
+  const res = await fetchImpl(`${texelApiBase}/gpus`);
   if (!res.ok) throw new Error(`Texel /gpus failed: HTTP ${res.status}`);
   const body = (await res.json()) as {
     open?: string[];
@@ -186,7 +208,7 @@ export interface TexelLaunchResult {
 export async function launchTexelGpu(opts: LaunchTexelOptions): Promise<TexelLaunchResult> {
   const req = validateLaunch(opts.request);
   const { status, json, paid } = await paidPost(
-    `${TEXEL_API}/instances`,
+    `${texelApiBase}/instances`,
     req,
     opts.signer,
     opts.maxUsdg,
@@ -230,7 +252,7 @@ export async function redeemForTexel(
 
 /** GET /api/v1/instances/{id} (no key). Keep the id private. */
 export async function getTexelInstance(id: string, fetchImpl: FetchLike = fetch): Promise<TexelInstance> {
-  const res = await fetchImpl(`${TEXEL_API}/instances/${encodeURIComponent(id)}`);
+  const res = await fetchImpl(`${texelApiBase}/instances/${encodeURIComponent(id)}`);
   if (!res.ok) throw new Error(`Texel instance lookup failed: HTTP ${res.status}`);
   return (await res.json()) as TexelInstance;
 }
@@ -244,12 +266,12 @@ export async function extendTexelInstance(
   fetchImpl: FetchLike = fetch,
 ): Promise<{ status: number; json: unknown; paid: bigint }> {
   if (!Number.isInteger(minutes) || minutes <= 0) throw new Error("minutes must be a positive integer");
-  return paidPost(`${TEXEL_API}/instances/${encodeURIComponent(id)}/minutes`, { minutes }, signer, maxUsdg, fetchImpl);
+  return paidPost(`${texelApiBase}/instances/${encodeURIComponent(id)}/minutes`, { minutes }, signer, maxUsdg, fetchImpl);
 }
 
 /** POST /api/v1/instances/{id}/terminate. Unused prepaid minutes return to the wallet's Texel credits. */
 export async function terminateTexelInstance(id: string, fetchImpl: FetchLike = fetch): Promise<{ status: number; json: unknown }> {
-  const res = await fetchImpl(`${TEXEL_API}/instances/${encodeURIComponent(id)}/terminate`, { method: "POST" });
+  const res = await fetchImpl(`${texelApiBase}/instances/${encodeURIComponent(id)}/terminate`, { method: "POST" });
   return { status: res.status, json: await safeJson(res) };
 }
 

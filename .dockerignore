@@ -1,0 +1,15 @@
+.git
+**/node_modules
+**/dist
+**/.next
+**/out
+**/*.tsbuildinfo
+apps/web/.vercel
+contracts/out
+contracts/cache
+contracts/lib
+contracts/broadcast
+contracts/verify
+**/.env
+**/.env.*
+!**/.env.example

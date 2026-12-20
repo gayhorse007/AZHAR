@@ -74,7 +74,7 @@ export function Shell({ children }: { children: ReactNode }) {
       )}
       <main className="mx-auto max-w-6xl px-6 py-8">{children}</main>
       <footer className="mx-auto max-w-6xl px-6 pb-10 text-xs text-neutral-500">
-        Robinhood Chain (4663). Contracts are unaudited. All times UTC. No backend: every action is signed by your wallet.
+        Robinhood Chain (4663). Contracts are unaudited. All times UTC. Non-custodial: every action is signed by your wallet.
       </footer>
     </div>
   );

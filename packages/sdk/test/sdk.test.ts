@@ -27,6 +27,9 @@ import {
   base64Decode,
   PaymentCheckError,
   LatensCheckError,
+  setTexelApiBase,
+  getTexelApiBase,
+  listTexelGpus,
 } from "../src/index.js";
 
 const VAULT = "0x00000000000000000000000000000000000000aa" as const;
@@ -264,5 +267,25 @@ describe("latens", () => {
     expect(() =>
       planLatensTransfer({ ...body, quote: { ...body.quote, quoteExpiresAt: "2000-01-01T00:00:00Z" } }, { maxSpendUsd: 5, treasury }),
     ).toThrow(/expired/);
+  });
+});
+
+describe("texel api base", () => {
+  it("routes calls through a configured proxy and resets", async () => {
+    const urls: string[] = [];
+    const fetchImpl = (async (u: string) => {
+      urls.push(u);
+      return new Response(JSON.stringify({ open: ["h100"], data: [{ id: "h100", name: "H100", vramGb: 80, rateCreditsPerHour: 300 }] }));
+    }) as unknown as typeof fetch;
+    setTexelApiBase("https://api.example.com/api/texel/");
+    try {
+      const gpus = await listTexelGpus(fetchImpl);
+      expect(urls[0]).toBe("https://api.example.com/api/texel/gpus");
+      expect(gpus[0]?.open).toBe(true);
+    } finally {
+      setTexelApiBase();
+    }
+    expect(getTexelApiBase()).toBe("https://texel.run/api/v1");
+    expect(() => setTexelApiBase("ftp://x")).toThrow(/http/);
   });
 });

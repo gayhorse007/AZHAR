@@ -7,7 +7,7 @@ Report vulnerabilities privately to `zyan`. Please do not open public issues for
 ## Trust model
 
 - **Owner (multisig intended).** Can change the fee (capped at 2%), the oracle staleness limit (1 second to 7 days), fallback bootstrap rates, FLOPX ids, the vendor label allowlist, the POL pool config (only before the first seed for that SKU) and the max pool deviation for seeding (capped at 10%). The owner can also pause new mints and POL seeding. The owner **cannot** withdraw reserves or POL, mint credits, block redemptions, block transfers, or upgrade anything. Ownership moves in two steps (`Ownable2Step`).
-- **No backend.** There is no keeper, indexer, database or server. Every action is a direct contract call from a user's wallet, the browser app, the SDK or a local MCP process.
+- **No custodial backend.** There is no keeper, indexer or database. Every protocol action is a direct contract call signed by a user's wallet, the SDK or an MCP client. The optional `apps/api` service is a stateless relay: it proxies Texel (adding CORS headers) and serves MCP tools that return unsigned transactions. It stores nothing and holds no keys. It refuses to start with `AGENT_PRIVATE_KEY` unless `ALLOW_REMOTE_SIGNING=true` and `MCP_AUTH_TOKEN` are also set. Its operator can see proxied Texel traffic and could serve wrong data, but cannot move funds: x402 requirements (`payTo`, asset, network, amount cap) are verified in the client before the wallet signs.
 - **Vendors are offchain.** Texel and LATENS provision GPUs offchain. The vault only pays USDG to the redeemer. The redeemer's own wallet then pays the vendor.
 
 ## Invariants

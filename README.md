@@ -11,7 +11,7 @@ USDG-backed GPU compute credits on Robinhood Chain (chain id 4663).
 
 Each credit is a **pro-rata claim on its SKU's USDG reserve**, not a fixed number of GPU-hours. Redeeming `amount` credits pays `amount * reserve[sku] / supply[sku]` USDG minus the fee, so GPU price swings can never make the vault insolvent. What floats is how many GPU-hours a credit buys.
 
-The protocol issues credits, runs the primary market (mint and redeem at the vault) and pays redemptions in USDG. It never leases, buys, resells or provisions GPUs. To turn credits into GPU time, a user redeems to their **own wallet** and that wallet pays the vendor: Texel first via x402, LATENS as backup. There is no backend, database, indexer or keeper. Everything is contracts plus client-side code.
+The protocol issues credits, runs the primary market (mint and redeem at the vault) and pays redemptions in USDG. It never leases, buys, resells or provisions GPUs. To turn credits into GPU time, a user redeems to their **own wallet** and that wallet pays the vendor: Texel first via x402, LATENS as backup. There is no database, indexer or keeper, and no server ever holds user keys. Everything runs as contracts plus client-side code, with one optional stateless relay (`apps/api`) for browsers and remote agents.
 
 Owner: `zyan`. **Contracts are unaudited and not deployed.** See [SECURITY.md](SECURITY.md).
 
@@ -22,6 +22,7 @@ contracts/        Foundry: CreditVault, ComputeCredit, tests, deploy scripts
 packages/sdk/     TypeScript SDK (viem, @x402/fetch, @x402/evm)
 packages/mcp/     stdio MCP server for AI agents (uses the SDK)
 apps/web/         Next.js static web app (wagmi + Tailwind), no server routes
+apps/api/         optional stateless API: /health, Texel CORS proxy, MCP over Streamable HTTP (Railway)
 ```
 
 ## Contracts
@@ -47,7 +48,7 @@ Defaults: fee 25 bps (max 200), `maxOracleAge` 2 hours, pool fee 500 with ticks 
 - **LATENS `accepts` field names:** the verified spec names the two payment options (`evm-transfer`, `latens-escrow-lock`) but not the keys inside each option. The SDK reads the recipient from `payTo` or `recipient`, and **refuses to pay** unless it equals the live `treasury_settlement_address` from `GET /api/v1/agent/status`. The amount always comes from `quote.paymentAmountRaw` and is capped by `maxSpendUsd`. The `latens-escrow-lock` path is exposed only as an ABI (`latensEscrowAbi`), not as an automated flow.
 - **Texel instance response shape:** beyond `ssh` and `creditsLastSeconds`, the instance JSON is passed through untyped. `formatSshCommand` accepts either a string or `{ user, host, port }`.
 - **Texel `extend`:** sent as an x402-paid POST, with the same 402 verification as launch.
-- **Browser CORS (checked 2026-12-20):** `https://texel.run/api/v1/gpus` sends no `Access-Control-Allow-Origin` header, so browsers block the web app's direct Texel calls. Step 1 (`redeemToVendor`) works in the web app; step 2 (x402 to Texel) must run outside the browser via the SDK (`redeemForTexel`) or the MCP server (`launch_texel_gpu`), unless Texel allows the app's origin. A proxy would break the no-backend rule, so none is included. LATENS browser access was not tested.
+- **Browser CORS (checked 2026-12-20):** `https://texel.run/api/v1/gpus` sends no `Access-Control-Allow-Origin` header, so browsers block the web app's direct Texel calls. Step 1 (`redeemToVendor`) works in the web app; step 2 (x402 to Texel) must run outside the browser via the SDK (`redeemForTexel`) or the MCP server (`launch_texel_gpu`), unless Texel allows the app's origin. The optional `apps/api` service fixes this with a stateless proxy: set `NEXT_PUBLIC_API_URL` on the web app and Texel calls go through `/api/texel/...` (see `DEPLOY.md`, "Hosting: Vercel + Railway"). LATENS browser access was not tested.
 
 ## Build and test
 

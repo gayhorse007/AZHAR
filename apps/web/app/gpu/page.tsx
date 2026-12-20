@@ -26,6 +26,7 @@ import {
 } from "@azhar/sdk";
 import { SkuSelect, Stat } from "@/components/Shell";
 import { useSdkConfig, useSendUnsigned, useVaultStates } from "@/lib/hooks";
+import { API_URL } from "@/lib/config";
 import { credits, usd } from "@/lib/format";
 
 function downloadText(name: string, text: string) {
@@ -218,13 +219,19 @@ export default function RedeemForGpu() {
       {vendor === "texel" ? (
         <div className="card space-y-3">
           <div className="label">Texel GPUs for {sku}</div>
-          {texel.error && (
+          {texel.error && (API_URL ? (
+            <div className="text-sm text-red-600">
+              Could not reach Texel through the API at <code>{API_URL}</code> ({texel.error.message}). Check that the API is
+              running and lists this site in <code>CORS_ALLOWED_ORIGINS</code>. Step 1 still works here.
+            </div>
+          ) : (
             <div className="text-sm text-red-600">
               Could not reach Texel from this page ({texel.error.message}). Texel's API does not send CORS headers, so
               browsers block direct calls. Step 1 still works here; complete step 2 with the SDK (<code>redeemForTexel</code>)
-              or the MCP server (<code>launch_texel_gpu</code>), which run outside the browser.
+              or the MCP server (<code>launch_texel_gpu</code>), which run outside the browser, or set
+              <code>NEXT_PUBLIC_API_URL</code> to an AZHAR API deployment.
             </div>
-          )}
+          ))}
           <table className="w-full text-sm num">
             <thead className="text-left text-neutral-500">
               <tr><th></th><th>SKU</th><th>Name</th><th>VRAM</th><th>Listed $/h</th><th>x402 $/h (−30%)</th><th>Status</th></tr>

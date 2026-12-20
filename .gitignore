@@ -7,6 +7,7 @@ contracts/cache/
 contracts/broadcast/*/31337/
 contracts/broadcast/**/dry-run/
 packages/*/dist/
+apps/api/dist/
 apps/web/.next/
 apps/web/out/
 apps/web/next-env.d.ts
@@ -15,3 +16,4 @@ apps/web/next-env.d.ts
 contracts/deployments/*.dry-run.json
 contracts/verify/
 contracts/broadcast/**/*.lock
+.vercel

@@ -220,7 +220,8 @@ Copy-Item apps/web/.env.example apps/web/.env.local
 pnpm --filter @azhar/web build
 ```
 
-Host the `apps/web/out` folder on any static host.
+Host the `apps/web/out` folder on any static host. For Vercel (web) and Railway (API), see
+"Hosting: Vercel + Railway" below.
 
 **MCP server:** set `CREDIT_VAULT` in its environment (see the MCP section of `README.md`).
 Leave `AGENT_PRIVATE_KEY` unset unless the agent should sign for itself, and then also set `AGENT_MAX_SPEND_USDG`.
@@ -240,6 +241,92 @@ git push
 Never commit `.env`, `.env.local`, the dry-run file, or anything from `~\.foundry\keystores`.
 
 ---
+
+## Hosting: Vercel (web) + Railway (API)
+
+The protocol itself stays non-custodial: the contracts hold the USDG, and every user transaction is signed by the
+user's wallet in the browser. The two hosted pieces only serve code and relay requests:
+
+| Piece | Where | Holds state? | Holds keys? |
+| --- | --- | --- | --- |
+| `apps/web` (static Next.js export) | Vercel | no | no |
+| `apps/api` (`/health`, Texel proxy, MCP over HTTP) | Railway | no (no database, no volume) | no, unless you explicitly enable remote signing |
+
+Deploy the API first, so you know its URL when you configure the web app.
+
+### A. Railway: the API
+
+1. **Create the service.** In Railway, choose **New Project → Deploy from GitHub repo** and pick the AZHAR repo.
+   Leave the root directory empty (the repo root). Railway reads `railway.toml`, which builds `Dockerfile.railway`,
+   starts `node apps/api/dist/index.js` and health-checks `/health`.
+2. **Set the variables** (service → **Variables**). The full list with comments is in `apps/api/.env.example`:
+
+   | Variable | Value |
+   | --- | --- |
+   | `CORS_ALLOWED_ORIGINS` | Your Vercel domain and local dev, e.g. `https://azhar.vercel.app,http://localhost:3000`. Exact origins only; no wildcards. Fill in the Vercel domain after step B, then redeploy. |
+   | `RH_RPC_URL` | `https://rpc.mainnet.chain.robinhood.com` |
+   | `MCP_AUTH_TOKEN` | A random secret of at least 24 characters. Generate one with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. Without it, `/mcp` is open to anyone (it still only returns unsigned transactions). |
+   | `CREDIT_VAULT` | Optional. Defaults to `0xD5F976509AcB64369BC42Fbc23Cde0965D045458`. |
+
+   Do **not** set `PORT`: Railway provides it. Do **not** set `AGENT_PRIVATE_KEY`; the server refuses to start with a
+   key unless `ALLOW_REMOTE_SIGNING=true` and `MCP_AUTH_TOKEN` are also set, and even then only use a dedicated agent
+   wallet holding small amounts.
+3. **Expose it.** Service → **Settings → Networking → Generate Domain**. Note the URL, for example
+   `https://azhar-api-production.up.railway.app`.
+4. **Check it:**
+
+   ```powershell
+   $api = "https://azhar-api-production.up.railway.app"   # your Railway URL
+   curl.exe -s "$api/health"                              # {"ok":true}
+   curl.exe -s "$api/api/texel/gpus"                     # Texel's GPU list, proxied
+   curl.exe -s -o NUL -w "%{http_code}`n" -H "Origin: https://evil.example" "$api/health"   # 403
+   ```
+
+   The deploy logs should show one line such as
+   `azhar-api listening on 0.0.0.0:8080 | cors: ... | mcp auth: token | signing: disabled`.
+
+**Remote MCP clients** connect to `$api/mcp` (Streamable HTTP, stateless, POST only) with the header
+`Authorization: Bearer <MCP_AUTH_TOKEN>`. Example client config:
+
+```json
+{ "mcpServers": { "azhar": { "url": "https://azhar-api-production.up.railway.app/mcp",
+  "headers": { "Authorization": "Bearer <MCP_AUTH_TOKEN>" } } } }
+```
+
+### B. Vercel: the web app
+
+1. **Import the repo.** In Vercel, choose **Add New → Project** and import the AZHAR repo.
+   - **Root Directory:** leave it as the repo root (`./`). `vercel.json` there sets everything else:
+     install `pnpm install --frozen-lockfile`, build `pnpm --filter @azhar/sdk build && pnpm --filter @azhar/web build`,
+     output `apps/web/out`, framework preset none (a static export).
+   - **Node.js version** (Settings → General): 22.x.
+2. **Environment variables** (Production, and Preview if you use previews). All are public and baked into the build;
+   see `apps/web/.env.example`:
+
+   | Variable | Value |
+   | --- | --- |
+   | `NEXT_PUBLIC_API_URL` | Your Railway URL from A.3, no trailing slash. |
+   | `NEXT_PUBLIC_RH_RPC_URL` | `https://rpc.mainnet.chain.robinhood.com` |
+   | `NEXT_PUBLIC_CREDIT_VAULT` | Optional. Defaults to the mainnet vault. |
+
+   Do **not** set `PAGES_BASE_PATH` on Vercel; it is only for the GitHub Pages sub-path build.
+3. **Deploy**, then note the production domain (e.g. `https://azhar.vercel.app`).
+4. **Allow the domain on the API:** add it to `CORS_ALLOWED_ORIGINS` on Railway and redeploy the API. Preview
+   deployments get their own domains; add any you want to test, since the API only accepts exact origins.
+5. **Check it:** open the site, go to **Redeem for GPU**, choose Texel. The GPU table should load. In the browser
+   developer tools, requests should go to `<NEXT_PUBLIC_API_URL>/api/texel/gpus`, not to `texel.run`.
+
+### Notes
+
+- Changing a `NEXT_PUBLIC_*` variable requires a new Vercel build, since the values are compiled into the site.
+- GitHub Pages keeps working: `.github/workflows/pages.yml` builds with `PAGES_BASE_PATH=/AZHAR` and no API URL. To
+  use the proxy there too, add `NEXT_PUBLIC_API_URL` to that workflow's build step and the Pages origin
+  (`https://<user>.github.io`) to `CORS_ALLOWED_ORIGINS`.
+- The proxy forwards only `content-type`, `accept` and the x402 payment headers to Texel, drops cookies and
+  `Set-Cookie`, caps bodies at 64 KB, and logs only the method, route group, status and time. x402 payment
+  requirements are still checked in the browser (network, USDG, `payTo` = Texel Credits, amount cap) before the
+  wallet signs, so the proxy cannot redirect a payment.
+- The API has no rate limiting. Railway's own limits apply; put it behind a CDN or WAF if it attracts abuse.
 
 ## Operations after launch
 
