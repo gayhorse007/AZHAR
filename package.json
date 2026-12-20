@@ -1,0 +1,11 @@
+{
+  "name": "azhar",
+  "private": true,
+  "packageManager": "pnpm@10.34.10",
+  "scripts": {
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "build": "pnpm -r build"
+  },
+  "engines": { "node": ">=20" }
+}
