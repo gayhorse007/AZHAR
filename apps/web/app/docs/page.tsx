@@ -1,4 +1,5 @@
 import { ADDRESSES } from "@azhar/sdk";
+import { VAULT } from "@/lib/config";
 
 const EXPLORER = "https://robinhoodchain.blockscout.com/address/";
 
@@ -11,7 +12,7 @@ const ROWS: [string, string | undefined][] = [
   ["QuoterV2", ADDRESSES.quoterV2],
   ["Texel Credits", ADDRESSES.texelCredits],
   ["LATENS Compute Escrow", ADDRESSES.latensEscrow],
-  ["CreditVault", process.env.NEXT_PUBLIC_CREDIT_VAULT || undefined],
+  ["CreditVault", VAULT],
 ];
 
 export default function Docs() {

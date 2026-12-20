@@ -132,6 +132,8 @@ The tools are `list_credits`, `get_credit_quote`, `list_gpu_offers`, `prepare_mi
 
 `apps/web` is a static export (`output: "export"`) with five pages: Dashboard, Mint / Redeem, Redeem for GPU, Liquidity / POL, and Docs. It reads the chain through the connected wallet's RPC or the public RPC, and every write is signed by the user's wallet. Set `NEXT_PUBLIC_CREDIT_VAULT` before `next build`.
 
+Live site: https://gayhorse007.github.io/AZHAR/ (GitHub Pages, deployed by `.github/workflows/pages.yml` on every push that touches the web app or SDK). For a sub-path host set `PAGES_BASE_PATH` (for example `/AZHAR`) at build time. `scripts/flatten-segments.mjs` runs after `next build` so plain static hosts serve the prefetch files that in-app navigation requests.
+
 ## Deployment
 
 Robinhood Chain mainnet (4663), block 26673967. Full record: `contracts/deployments/4663.json`. How it was deployed: `DEPLOY.md`.
