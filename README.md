@@ -36,6 +36,8 @@ Key rules:
 - **`redeemToVendor`:** same math, but the USDG always goes to `msg.sender`. `vendor` must be allowlisted and is only an onchain accounting label (emitted in `RedeemedToVendor`). The caller's wallet must then pay Texel or LATENS itself, because both credit the wallet that pays.
 - **`seedPol`:** permissionless once `polAccrued >= threshold`. Half of the accrued USDG becomes reserve backing for fee-free vault-minted credits at the current ratio. Those credits are paired with the other half in a full-range position (by default) in the credit/USDG pool, which is created and initialized at the backing price if missing. Seeding reverts if an existing pool's price is more than `maxPoolDeviationBps` (default 1%) from backing. Unused USDG goes back to `polAccrued`; unused credits are burned and their backing returns to `polAccrued`. The position NFT can never leave the vault.
 - **`collectPolFees`:** USDG fees go to `polAccrued`. Credit fees are burned and their backing stays in the reserve, so it accrues to holders.
+- **Mispriced empty pools:** if a pool was initialized at the wrong price and has no in-range liquidity, `seedPol` moves it to the backing price with a zero-cost swap before adding liquidity (it reverts if the swap would cost anything).
+- **No renounce:** `renounceOwnership` is disabled; use the two-step transfer.
 
 Defaults: fee 25 bps (max 200), `maxOracleAge` 2 hours, pool fee 500 with ticks `[-887270, 887270]`, POL threshold 100 USDG.
 

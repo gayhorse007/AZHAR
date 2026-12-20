@@ -93,6 +93,9 @@ contract CreditVault is Ownable2Step, ReentrancyGuard, Pausable, IERC721Receiver
     mapping(address => bool) public isVendor;
     mapping(address => string) public vendorName;
 
+    /// @dev Pool allowed to call `uniswapV3SwapCallback`, set only during an empty-pool realignment.
+    address private _realigningPool;
+
     // ---------------------------------------------------------------------
     // Errors
     // ---------------------------------------------------------------------
@@ -116,6 +119,8 @@ contract CreditVault is Ownable2Step, ReentrancyGuard, Pausable, IERC721Receiver
     error PoolPriceDeviation();
     error PriceOutOfRange();
     error UnexpectedPool();
+    error PoolNotEmpty();
+    error RenounceDisabled();
 
     // ---------------------------------------------------------------------
     // Events
@@ -136,6 +141,7 @@ contract CreditVault is Ownable2Step, ReentrancyGuard, Pausable, IERC721Receiver
     );
     event PolFeesCollected(Sku indexed sku, uint256 usdgFees, uint256 creditsBurned);
     event PoolCreated(Sku indexed sku, address pool, uint160 sqrtPriceX96);
+    event PoolRealigned(Sku indexed sku, address pool, uint160 fromSqrtPriceX96, uint160 toSqrtPriceX96);
     event FeeBpsSet(uint16 feeBps);
     event MaxOracleAgeSet(uint256 maxOracleAge);
     event MaxPoolDeviationSet(uint16 bps);
@@ -444,6 +450,12 @@ contract CreditVault is Ownable2Step, ReentrancyGuard, Pausable, IERC721Receiver
         emit PoolConfigSet(sku, fee, tickLower, tickUpper, threshold);
     }
 
+    /// @notice Disabled. Renouncing would freeze fee, oracle and vendor settings (and a pause) forever; hand
+    ///         ownership to a new owner with the two-step transfer instead.
+    function renounceOwnership() public view override onlyOwner {
+        revert RenounceDisabled();
+    }
+
     /// @notice Pause new mints and POL seeding. Redemptions and transfers are never paused.
     function pause() external onlyOwner {
         _pause();
@@ -571,12 +583,42 @@ contract CreditVault is Ownable2Step, ReentrancyGuard, Pausable, IERC721Receiver
         if (current == 0) {
             IUniswapV3Pool(poolAddr).initialize(target);
             emit PoolCreated(sku, poolAddr, target);
-        } else {
-            // Protects permissionless seeding against a manipulated pool price.
-            uint256 diff = current > target ? current - target : target - current;
-            // A price deviation of d bps is roughly d/2 bps in sqrt price.
-            if (diff * 2 * BPS > uint256(target) * maxPoolDeviationBps) revert PoolPriceDeviation();
+            return (poolAddr, creditIsToken0);
         }
+        if (_deviates(current, target)) {
+            // An initialized pool with no in-range liquidity cannot be arbitraged through a router, so a pool
+            // initialized at a wrong price (front-run, or a stale bootstrap price) would block seeding forever.
+            // Move such a pool to the backing price with a swap that must cost nothing (see the swap callback).
+            if (IUniswapV3Pool(poolAddr).liquidity() == 0) {
+                _realignEmptyPool(sku, poolAddr, current, target);
+                (current,,,,,,) = IUniswapV3Pool(poolAddr).slot0();
+            }
+            // Protects permissionless seeding against a manipulated pool price.
+            if (_deviates(current, target)) revert PoolPriceDeviation();
+        }
+    }
+
+    /// @dev True if `current` is more than `maxPoolDeviationBps` (in price terms) from `target`.
+    ///      A price deviation of d bps is roughly d/2 bps in sqrt price.
+    function _deviates(uint160 current, uint160 target) internal view returns (bool) {
+        uint256 diff = current > target ? current - target : target - current;
+        return diff * 2 * BPS > uint256(target) * maxPoolDeviationBps;
+    }
+
+    function _realignEmptyPool(Sku sku, address poolAddr, uint160 current, uint160 target) internal {
+        _realigningPool = poolAddr;
+        // zeroForOne lowers the price. amountSpecified = 1 (exact input of 1 wei): with no liquidity nothing is
+        // consumed and the price moves straight to the limit.
+        IUniswapV3Pool(poolAddr).swap(address(this), target < current, 1, target, "");
+        _realigningPool = address(0);
+        emit PoolRealigned(sku, poolAddr, current, target);
+    }
+
+    /// @notice Uniswap v3 swap callback, used only by the empty-pool realignment. It never pays anything: if the
+    ///         swap would cost the vault any tokens (because liquidity exists), the whole call reverts.
+    function uniswapV3SwapCallback(int256 amount0Delta, int256 amount1Delta, bytes calldata) external view {
+        if (msg.sender != _realigningPool || _realigningPool == address(0)) revert UnexpectedPool();
+        if (amount0Delta > 0 || amount1Delta > 0) revert PoolNotEmpty();
     }
 
     /// @dev Returns unused USDG to the accumulator, burns unused vault credits and moves their backing back to the

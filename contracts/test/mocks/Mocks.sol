@@ -85,9 +85,40 @@ contract MockPool {
         return (sqrtPriceX96, 0, 0, 0, 0, 0, true);
     }
 
-    function liquidity() external pure returns (uint128) {
-        return 0;
+    uint128 public mockLiquidity;
+    bool public oweOnSwap;
+
+    /// @dev Simulates out-of-range liquidity that a swap would cross even though in-range liquidity is zero.
+    function setOweOnSwap(bool v) external {
+        oweOnSwap = v;
     }
+
+    function setLiquidity(uint128 l) external {
+        mockLiquidity = l;
+    }
+
+    function liquidity() external view returns (uint128) {
+        return mockLiquidity;
+    }
+
+    /// @dev Mirrors Uniswap v3 with zero liquidity: the price moves to the limit, nothing is owed, and the
+    ///      callback is still invoked. With liquidity set, it reports 1 wei owed of the input token.
+    function swap(address, bool zeroForOne, int256 amountSpecified, uint160 limit, bytes calldata data)
+        external
+        returns (int256 a0, int256 a1)
+    {
+        require(amountSpecified != 0, "AS");
+        require(zeroForOne ? limit < sqrtPriceX96 : limit > sqrtPriceX96, "SPL");
+        if (mockLiquidity > 0 || oweOnSwap) {
+            (a0, a1) = zeroForOne ? (int256(1), int256(0)) : (int256(0), int256(1));
+        }
+        sqrtPriceX96 = limit;
+        ISwapCallback(msg.sender).uniswapV3SwapCallback(a0, a1, data);
+    }
+}
+
+interface ISwapCallback {
+    function uniswapV3SwapCallback(int256, int256, bytes calldata) external;
 }
 
 contract MockFactory {
@@ -177,6 +208,7 @@ contract MockPositionManager {
             u0 = Math.mulDiv(Math.mulDiv(a1, 1 << 96, sp), 1 << 96, sp);
             if (u0 > a0) u0 = a0;
         }
+        MockPool(pool).setLiquidity(MockPool(pool).mockLiquidity() + uint128(u0 + u1));
         if (u0 > 0) IERC20(t0).transferFrom(msg.sender, pool, u0);
         if (u1 > 0) IERC20(t1).transferFrom(msg.sender, pool, u1);
     }

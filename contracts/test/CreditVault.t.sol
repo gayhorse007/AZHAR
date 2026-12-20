@@ -555,6 +555,56 @@ contract CreditVaultUnitTest is BaseTest {
         vault.seedPol(AION);
     }
 
+    /// Regression: a pool front-run-initialized at a wrong price with no liquidity used to block seeding forever.
+    function test_seedPol_realignsEmptyMispricedPool_bothOrders() public {
+        for (uint256 round; round < 2; ++round) {
+            if (round == 1) _deploy(HIGH_USDG);
+            _accrue(AION);
+            address p = factory.createPool(address(_credit(AION)), address(usdg), 500);
+            MockPool(p).initialize(uint160(1) << 96); // price 1 raw: absurd for an 18-vs-6 decimal pair
+            vault.seedPol(AION);
+            (uint160 sp,,,,,,) = MockPool(p).slot0();
+            bool creditIsToken0 = address(_credit(AION)) < address(usdg);
+            uint256 poolBacking = creditIsToken0
+                ? Math.mulDiv(Math.mulDiv(1e18, sp, 1 << 96), sp, 1 << 96)
+                : Math.mulDiv(Math.mulDiv(1e18, 1 << 96, sp), 1 << 96, sp);
+            assertApproxEqRel(poolBacking, vault.backingPerCredit(AION), 1e15);
+            assertGt(vault.polTokenId(AION), 0);
+            assertLe(_trackedSum(), usdg.balanceOf(address(vault)));
+        }
+    }
+
+    function test_seedPol_mispricedPoolWithLiquidity_reverts() public {
+        _accrue(AION);
+        address p = factory.createPool(address(_credit(AION)), address(usdg), 500);
+        MockPool(p).initialize(uint160(1) << 96);
+        MockPool(p).setLiquidity(1);
+        // In-range liquidity exists, so arbitrage can fix the price: the vault refuses instead of realigning.
+        vm.expectRevert(CreditVault.PoolPriceDeviation.selector);
+        vault.seedPol(AION);
+    }
+
+    function test_seedPol_realignThatWouldCostTokens_reverts() public {
+        _accrue(AION);
+        address p = factory.createPool(address(_credit(AION)), address(usdg), 500);
+        MockPool(p).initialize(uint160(1) << 96);
+        MockPool(p).setOweOnSwap(true);
+        vm.expectRevert(CreditVault.PoolNotEmpty.selector);
+        vault.seedPol(AION);
+    }
+
+    function test_swapCallback_onlyDuringRealign() public {
+        vm.expectRevert(CreditVault.UnexpectedPool.selector);
+        vault.uniswapV3SwapCallback(0, 0, "");
+    }
+
+    function test_renounceOwnership_disabled() public {
+        vm.prank(owner);
+        vm.expectRevert(CreditVault.RenounceDisabled.selector);
+        vault.renounceOwnership();
+        assertEq(vault.owner(), owner);
+    }
+
     function test_seedPol_existingUninitializedPool() public {
         _accrue(LUMA);
         // Someone creates the pool first without initializing it.

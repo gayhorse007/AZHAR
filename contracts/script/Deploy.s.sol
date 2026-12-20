@@ -20,7 +20,8 @@ contract Deploy is Script {
         require(finalOwner != address(0), "OWNER unset");
 
         vm.startBroadcast();
-        address deployer = msg.sender;
+        // The broadcasting account (from --private-key, --account or --ledger), not the script contract.
+        (, address deployer,) = vm.readCallers();
         vault = new CreditVault(usdg, oracle, factory, npm, deployer);
 
         vault.setFlopxId(CreditVault.Sku.AION, bytes32("H100_SXM"));

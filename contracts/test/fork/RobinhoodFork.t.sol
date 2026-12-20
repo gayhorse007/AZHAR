@@ -91,6 +91,60 @@ contract RobinhoodForkTest is Test {
         _runPolFlow(true);
     }
 
+    /// Regression on live Uniswap v3: a pool front-run-initialized at an absurd price with no liquidity is moved
+    /// to the backing price by `seedPol` at zero cost, in both token orders.
+    function test_seedPol_realignsFrontRunPool_usdgToken0() public onlyFork {
+        _runRealign(false);
+    }
+
+    function test_seedPol_realignsFrontRunPool_creditToken0() public onlyFork {
+        _runRealign(true);
+    }
+
+    function _runRealign(bool wantCreditToken0) internal {
+        _setNonceForOrder(wantCreditToken0);
+        CreditVault vault = _deployVault();
+        CreditVault.Sku sku = CreditVault.Sku.LUMA;
+        ComputeCredit c = vault.credit(sku);
+
+        // Attacker creates and initializes the pool at price 1 (raw), far from backing.
+        address p = IUniswapV3Factory(FACTORY).createPool(address(c), USDG, 500);
+        IUniswapV3Pool(p).initialize(uint160(1) << 96);
+
+        vm.prank(owner);
+        vault.setFeeBps(200);
+        vm.prank(owner);
+        vault.setPoolConfig(sku, 500, -887270, 887270, 10e6);
+        deal(USDG, alice, 2_000e6);
+        vm.startPrank(alice);
+        IERC20(USDG).approve(address(vault), type(uint256).max);
+        vault.mint(sku, 2_000e6, 0, alice);
+        vm.stopPrank();
+
+        uint256 usdgBefore = IERC20(USDG).balanceOf(address(vault));
+        uint256 accrued = vault.polAccrued(sku);
+        uint256 tokenId = vault.seedPol(sku);
+        assertGt(tokenId, 0);
+        assertGt(IUniswapV3Pool(p).liquidity(), 0);
+        // Only the seeded USDG left the vault: the realignment itself cost nothing.
+        assertLe(usdgBefore - IERC20(USDG).balanceOf(address(vault)), accrued);
+        assertLe(_tracked(vault), IERC20(USDG).balanceOf(address(vault)));
+
+        // Pool now prices the credit near backing: a small sell returns about the gross backing.
+        uint256 creditIn = c.balanceOf(alice) / 10_000;
+        (uint256 quoted,,,) = IQuoterV2(QUOTER).quoteExactInputSingle(
+            IQuoterV2.QuoteExactInputSingleParams({
+                tokenIn: address(c),
+                tokenOut: USDG,
+                amountIn: creditIn,
+                fee: 500,
+                sqrtPriceLimitX96: 0
+            })
+        );
+        (uint256 out, uint256 fee) = vault.previewRedeem(sku, creditIn);
+        assertApproxEqRel(quoted, out + fee, 0.02e18);
+    }
+
     // ------------------------------------------------------------------
 
     function _runPolFlow(bool wantCreditToken0) internal {

@@ -725,7 +725,7 @@ export const creditVaultAbi = [
     "name": "renounceOwnership",
     "inputs": [],
     "outputs": [],
-    "stateMutability": "nonpayable"
+    "stateMutability": "view"
   },
   {
     "type": "function",
@@ -933,6 +933,29 @@ export const creditVaultAbi = [
         "internalType": "contract IUniswapV3Factory"
       }
     ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "uniswapV3SwapCallback",
+    "inputs": [
+      {
+        "name": "amount0Delta",
+        "type": "int256",
+        "internalType": "int256"
+      },
+      {
+        "name": "amount1Delta",
+        "type": "int256",
+        "internalType": "int256"
+      },
+      {
+        "name": "",
+        "type": "bytes",
+        "internalType": "bytes"
+      }
+    ],
+    "outputs": [],
     "stateMutability": "view"
   },
   {
@@ -1296,6 +1319,37 @@ export const creditVaultAbi = [
   },
   {
     "type": "event",
+    "name": "PoolRealigned",
+    "inputs": [
+      {
+        "name": "sku",
+        "type": "uint8",
+        "indexed": true,
+        "internalType": "enum CreditVault.Sku"
+      },
+      {
+        "name": "pool",
+        "type": "address",
+        "indexed": false,
+        "internalType": "address"
+      },
+      {
+        "name": "fromSqrtPriceX96",
+        "type": "uint160",
+        "indexed": false,
+        "internalType": "uint160"
+      },
+      {
+        "name": "toSqrtPriceX96",
+        "type": "uint160",
+        "indexed": false,
+        "internalType": "uint160"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
     "name": "Redeemed",
     "inputs": [
       {
@@ -1512,6 +1566,11 @@ export const creditVaultAbi = [
   },
   {
     "type": "error",
+    "name": "PoolNotEmpty",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "PoolPriceDeviation",
     "inputs": []
   },
@@ -1523,6 +1582,11 @@ export const creditVaultAbi = [
   {
     "type": "error",
     "name": "ReentrancyGuardReentrantCall",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "RenounceDisabled",
     "inputs": []
   },
   {
