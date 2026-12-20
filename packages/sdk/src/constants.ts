@@ -14,8 +14,8 @@ export const X402_NETWORK = "eip155:4663" as const;
 
 /**
  * Verified Robinhood Chain addresses (checked live 2026-12-20).
- * `creditVault` is unset until the protocol is deployed: pass it in `SdkConfig.vault`
- * or set it after deployment from `contracts/deployments/4663.json`.
+ * `creditVault` is the mainnet deployment recorded in `contracts/deployments/4663.json` (block 26673967).
+ * Pass `SdkConfig.vault` to use a different deployment.
  */
 export const ADDRESSES = {
   usdg: "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
@@ -29,7 +29,7 @@ export const ADDRESSES = {
   texelCredits: "0x0F9Ca8534Fe3E2282d3E483861319381219445f0",
   latensEscrow: "0x4a1E1fa45ad73CFD51850cEE668C80FdD68E6a81",
   latensTreasury: "0x304Ba12941910E932ed92D650A66391f527d2d29",
-  creditVault: undefined as Address | undefined,
+  creditVault: "0xD5F976509AcB64369BC42Fbc23Cde0965D045458" as Address | undefined,
 } as const satisfies Record<string, Address | undefined>;
 
 export const USDG_DECIMALS = 6;

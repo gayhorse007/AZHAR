@@ -59,7 +59,7 @@ export function readEnv(env: NodeJS.ProcessEnv = process.env): ServerEnv {
   const pk = env.AGENT_PRIVATE_KEY;
   return {
     rpcUrl: env.RH_RPC_URL || undefined,
-    vault: vault && isAddress(vault) ? (vault as Address) : undefined,
+    vault: vault === undefined || vault === "" ? ADDRESSES.creditVault : isAddress(vault) ? (vault as Address) : undefined,
     privateKey: pk && /^0x[0-9a-fA-F]{64}$/.test(pk) ? (pk as Hex) : undefined,
     maxSpendUsdg: env.AGENT_MAX_SPEND_USDG || undefined,
   };

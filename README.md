@@ -43,7 +43,7 @@ Defaults: fee 25 bps (max 200), `maxOracleAge` 2 hours, pool fee 500 with ticks 
 
 ### Not in the verified spec, left configurable
 
-- **CreditVault address:** unknown until deployment. Set `CREDIT_VAULT` (MCP) or `NEXT_PUBLIC_CREDIT_VAULT` (web), or pass `vault` to the SDK, using `contracts/deployments/4663.json`.
+- **CreditVault address:** deployed on Robinhood Chain mainnet at `0xD5F976509AcB64369BC42Fbc23Cde0965D045458` (see Deployment below). The SDK, MCP server and web app default to it; override with `vault` (SDK), `CREDIT_VAULT` (MCP) or `NEXT_PUBLIC_CREDIT_VAULT` (web).
 - **LATENS `accepts` field names:** the verified spec names the two payment options (`evm-transfer`, `latens-escrow-lock`) but not the keys inside each option. The SDK reads the recipient from `payTo` or `recipient`, and **refuses to pay** unless it equals the live `treasury_settlement_address` from `GET /api/v1/agent/status`. The amount always comes from `quote.paymentAmountRaw` and is capped by `maxSpendUsd`. The `latens-escrow-lock` path is exposed only as an ABI (`latensEscrowAbi`), not as an automated flow.
 - **Texel instance response shape:** beyond `ssh` and `creditsLastSeconds`, the instance JSON is passed through untyped. `formatSshCommand` accepts either a string or `{ user, host, port }`.
 - **Texel `extend`:** sent as an x402-paid POST, with the same 402 verification as launch.
@@ -131,3 +131,17 @@ The tools are `list_credits`, `get_credit_quote`, `list_gpu_offers`, `prepare_mi
 ## Web app
 
 `apps/web` is a static export (`output: "export"`) with five pages: Dashboard, Mint / Redeem, Redeem for GPU, Liquidity / POL, and Docs. It reads the chain through the connected wallet's RPC or the public RPC, and every write is signed by the user's wallet. Set `NEXT_PUBLIC_CREDIT_VAULT` before `next build`.
+
+## Deployment
+
+Robinhood Chain mainnet (4663), block 26673967. Full record: `contracts/deployments/4663.json`. How it was deployed: `DEPLOY.md`.
+
+| Contract | Address |
+| --- | --- |
+| CreditVault | `0xD5F976509AcB64369BC42Fbc23Cde0965D045458` |
+| AION (H100) | `0xEcDbFc1A3FeD7b904415A4486512464EE31cd1a6` |
+| KYRO (H200) | `0x8134Fe7d4e65ad7846a65A942A9CC3002C011DFf` |
+| ORBI (A100) | `0xf214130719f7Cc416eaA6b561498e197A0925cFc` |
+| LUMA (L40S) | `0xB056721002fBd8594Cea7daDAB154284bba2859D` |
+
+Owner: `0x68080cDadFd3D3EC6A6aF0662dC14A6121FDD7e5`. The contracts are unaudited; see `SECURITY.md`.

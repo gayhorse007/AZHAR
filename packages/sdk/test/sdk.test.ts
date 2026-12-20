@@ -105,8 +105,9 @@ describe("transaction builders", () => {
     expect(decodeFunctionData({ abi: erc20Abi, data: t.data }).args).toEqual([ADDRESSES.texelCredits, 1_000_000n]);
   });
 
-  it("requires a vault address", () => {
-    expect(() => buildSeedPol({ sku: "AION" })).toThrow(/not configured/);
+  it("defaults to the mainnet vault", () => {
+    expect(ADDRESSES.creditVault).toBe("0xD5F976509AcB64369BC42Fbc23Cde0965D045458");
+    expect(buildSeedPol({ sku: "AION" }).to).toBe(ADDRESSES.creditVault);
   });
 
   it("requires swap slippage protection", () => {

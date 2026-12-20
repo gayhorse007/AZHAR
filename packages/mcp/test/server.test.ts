@@ -3,6 +3,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { generatePrivateKey } from "viem/accounts";
 import { SpendError, assertSpendAllowed, createServer, readEnv, SERVER_INSTRUCTIONS } from "../src/server.js";
+import { ADDRESSES } from "@azhar/sdk";
 
 const VAULT = "0x00000000000000000000000000000000000000aa";
 const USER = "0x00000000000000000000000000000000000000bb";
@@ -41,9 +42,6 @@ describe("mcp server", () => {
   });
 
   it("returns unsigned seedPol without a key", { timeout: 20_000 }, async () => {
-    const client = await connect({});
-    const res = await client.callTool({ name: "seed_pol", arguments: { sku: "AION" } });
-    expect(res.isError).toBe(true); // vault not configured
     // Unreachable local RPC: the tool must still return the unsigned tx without network access.
     const client2 = await connect({ vault: VAULT, rpcUrl: "http://127.0.0.1:9" });
     const ok = await client2.callTool({ name: "seed_pol", arguments: { sku: "AION" } });
@@ -81,5 +79,6 @@ describe("mcp server", () => {
     expect(env.vault).toBeUndefined();
     expect(env.privateKey).toBeUndefined();
     expect(readEnv({ CREDIT_VAULT: USER } as NodeJS.ProcessEnv).vault).toBe(USER);
+    expect(readEnv({} as NodeJS.ProcessEnv).vault).toBe(ADDRESSES.creditVault);
   });
 });

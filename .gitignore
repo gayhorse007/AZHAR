@@ -13,3 +13,5 @@ apps/web/next-env.d.ts
 *.tsbuildinfo
 .DS_Store
 contracts/deployments/*.dry-run.json
+contracts/verify/
+contracts/broadcast/**/*.lock
