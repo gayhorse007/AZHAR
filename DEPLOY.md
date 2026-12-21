@@ -279,6 +279,7 @@ Deploy the API first, so you know its URL when you configure the web app.
    $api = "https://azhar-api-production.up.railway.app"   # your Railway URL
    curl.exe -s "$api/health"                              # {"ok":true,"corsOrigins":[...]}
    curl.exe -s "$api/api/texel/gpus"                     # Texel's GPU list, proxied
+   curl.exe -s "$api/api/latens/status"                  # LATENS status, proxied
    curl.exe -s -o NUL -w "%{http_code}`n" -H "Origin: https://evil.example" "$api/health"   # 403
    ```
 

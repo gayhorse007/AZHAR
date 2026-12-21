@@ -23,7 +23,7 @@ import {
 } from "@azhar/sdk";
 import { PageHeader, SkuSelect, StatusLine } from "@/components/Shell";
 import { VAULT } from "@/lib/config";
-import { useSdkConfig, useSendUnsigned } from "@/lib/hooks";
+import { useSdkConfig, useSendUnsigned, useVaultStates } from "@/lib/hooks";
 import { credits, usd } from "@/lib/format";
 
 function safeParse(v: string, decimals: number): bigint {
@@ -44,11 +44,14 @@ export default function MintRedeem() {
   const cfg = useSdkConfig();
   const send = useSendUnsigned();
   const idx = getSku(sku).index;
+  const skuState = useVaultStates().data?.[idx];
+  // With nothing minted, previewRedeem divides by the virtual shares only and returns meaningless amounts.
+  const redeemBlocked = mode === "redeem" && !!skuState && (skuState.supply === 0n || skuState.reserve === 0n);
 
   const raw = safeParse(amount, mode === "mint" ? 6 : 18);
   const quote = useQuery({
     queryKey: ["quote", mode, sku, raw.toString()],
-    enabled: !!cfg && raw > 0n,
+    enabled: !!cfg && raw > 0n && !redeemBlocked,
     queryFn: (): Promise<MintQuote | RedeemQuote> =>
       mode === "mint" ? quoteMint(sku, raw, cfg!) : quoteRedeem(sku, raw, cfg!),
   });
@@ -186,33 +189,46 @@ export default function MintRedeem() {
                 min={0}
                 max={1000}
                 aria-label="Custom slippage in bps"
-                value={slippageBps}
-                onChange={(e) => setSlippageBps(Number(e.target.value))}
+                placeholder="Custom"
+                value={presets.includes(slippageBps) ? "" : slippageBps}
+                onChange={(e) => setSlippageBps(e.target.value === "" ? 50 : Number(e.target.value))}
               />
               <span className="text-xs text-mute">bps</span>
             </label>
           </div>
 
+          {redeemBlocked && (
+            <div className="flex items-center gap-2.5 rounded-xl border border-ink/10 bg-white/70 px-4 py-2.5 text-sm text-mute">
+              <span className="size-1.5 shrink-0 rounded-full bg-mute" />
+              No credits in circulation yet — mint first.
+            </div>
+          )}
+
           <div className="grid gap-4 sm:grid-cols-2">
             <RouteCard
               title="Vault"
               best={q?.best === "vault"}
-              out={fmtOut(vaultOut)}
-              detail={`Fee ${q ? `$${usd(q.vault.fee, 4)}` : "—"} · min ${vaultOut !== undefined ? fmtOut(withSlippage(vaultOut, slippageBps)) : "—"}`}
+              out={redeemBlocked ? "—" : fmtOut(vaultOut)}
+              muted={redeemBlocked}
+              detail={
+                redeemBlocked
+                  ? undefined
+                  : `Fee ${q ? `$${usd(q.vault.fee, 4)}` : "—"} · min ${vaultOut !== undefined ? fmtOut(withSlippage(vaultOut, slippageBps)) : "—"}`
+              }
             >
-              <button className="btn w-full" disabled={!address || !q || !vaultOut} onClick={() => run("vault")}>
+              <button className="btn w-full" disabled={!address || redeemBlocked || !q || !vaultOut} onClick={() => run("vault")}>
                 {mode === "mint" ? "Mint at vault" : "Redeem at vault"}
               </button>
             </RouteCard>
             <RouteCard
               title="Uniswap v3"
               best={q?.best === "uniswap"}
-              out={q?.uniswap ? fmtOut(uniOut) : "No pool or liquidity"}
+              out={q?.uniswap ? fmtOut(uniOut) : "Pool not created yet"}
               muted={!q?.uniswap}
               detail={
                 q?.uniswap
                   ? `Pool fee ${(q.uniswap.fee / 10_000).toFixed(2)}% · min ${uniOut !== undefined ? fmtOut(withSlippage(uniOut, slippageBps)) : "—"}`
-                  : "—"
+                  : undefined
               }
             >
               <button
@@ -261,7 +277,7 @@ function RouteCard({
   title: string;
   best: boolean;
   out: string;
-  detail: string;
+  detail?: string;
   muted?: boolean;
   children: ReactNode;
 }) {
@@ -281,7 +297,7 @@ function RouteCard({
         )}
       </div>
       <div className={`num display truncate font-bold ${muted ? "text-base text-mute" : "text-2xl"}`}>{out}</div>
-      <div className="num text-xs text-mute">{detail}</div>
+      {detail && <div className="num text-xs text-mute">{detail}</div>}
       <div className="mt-auto pt-1">{children}</div>
     </div>
   );

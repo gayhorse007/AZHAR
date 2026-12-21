@@ -62,6 +62,8 @@ export default function RedeemForGpu() {
   const states = useVaultStates();
   const info = getSku(sku);
   const state = states.data?.[info.index];
+  // With nothing minted, previewRedeem divides by the virtual shares only and returns meaningless amounts.
+  const noSupply = !!state && (state.supply === 0n || state.reserve === 0n);
 
   const texel = useQuery({ queryKey: ["texel", sku], queryFn: () => listTexelGpusForSku(sku), refetchInterval: 60_000, retry: 1 });
   const latens = useQuery({
@@ -100,7 +102,7 @@ export default function RedeemForGpu() {
   })();
   const preview = useQuery({
     queryKey: ["gpu-redeem", sku, shares.toString()],
-    enabled: !!cfg && shares > 0n,
+    enabled: !!cfg && shares > 0n && !noSupply,
     queryFn: () => quoteRedeem(sku, shares, cfg!),
   });
 
@@ -214,8 +216,14 @@ export default function RedeemForGpu() {
                   <button className="seg-btn" aria-pressed={vendor === "texel"} onClick={() => setVendor("texel")}>
                     Texel · x402
                   </button>
-                  <button className="seg-btn" aria-pressed={vendor === "latens"} onClick={() => setVendor("latens")}>
-                    LATENS
+                  <button
+                    className="seg-btn disabled:cursor-not-allowed disabled:opacity-50"
+                    aria-pressed={vendor === "latens"}
+                    disabled={!API_URL}
+                    title={API_URL ? undefined : "LATENS needs the AZHAR API (NEXT_PUBLIC_API_URL): it sends no CORS headers"}
+                    onClick={() => setVendor("latens")}
+                  >
+                    LATENS{!API_URL && <span className="ml-1.5 text-[10px] font-semibold">Coming soon</span>}
                   </button>
                 </div>
               </div>
@@ -233,17 +241,19 @@ export default function RedeemForGpu() {
                   <h2 className="text-lg font-bold tracking-tight">Texel GPUs for {sku}</h2>
                   <p className="text-xs text-mute">x402 rentals pay the listed rate less 30%. The live 402 quote is authoritative.</p>
                 </div>
-                <label className="flex items-center gap-2">
-                  <span className="label">Duration</span>
+                <label className="space-y-1.5">
+                  <span className="label block">Duration (min)</span>
                   <input
-                    className="input num w-24 py-1.5"
+                    className="input num w-28 py-1.5"
+                    placeholder="10–1440"
+                    aria-describedby="duration-help"
                     type="number"
                     min={10}
                     max={1440}
                     value={minutes}
                     onChange={(e) => setMinutes(Math.min(1440, Math.max(10, Number(e.target.value))))}
                   />
-                  <span className="text-xs text-mute">minutes (10–1440)</span>
+                  <span id="duration-help" className="block text-[11px] text-mute">10–1440</span>
                 </label>
               </div>
 
@@ -285,7 +295,7 @@ export default function RedeemForGpu() {
                       aria-checked={active}
                       disabled={!g.open}
                       onClick={() => setGpu(g.id)}
-                      className={`glass-sub grid grid-cols-[auto_1fr_auto] items-center gap-4 text-left transition sm:grid-cols-[auto_1fr_auto_auto_auto] ${
+                      className={`glass-sub grid grid-cols-[auto_1fr_auto_auto] items-center gap-3 text-left transition sm:gap-5 ${
                         active
                           ? "border-arctic/70 shadow-[0_0_0_1px_rgba(13,184,211,0.5),0_10px_28px_rgba(13,184,211,0.12)]"
                           : "hover:bg-white/85"
@@ -297,22 +307,24 @@ export default function RedeemForGpu() {
                         {active && <span className="size-1.5 rounded-full bg-arctic" />}
                       </span>
                       <span className="min-w-0">
-                        <span className="block truncate text-sm font-semibold">{g.name}</span>
+                        <span className="flex min-w-0 items-center gap-2">
+                          <span className="truncate text-sm font-semibold">{g.name}</span>
+                          <span className={`${g.open ? "pill-arctic" : "pill-neutral text-mute"} !px-2 !text-[10px]`}>
+                            {g.open && <span className="dot" />}
+                            {g.open ? "Available" : "Closed"}
+                          </span>
+                        </span>
                         <span className="num block truncate font-mono text-[11px] text-mute">
                           {g.id} · {g.vramGb} GB
                         </span>
                       </span>
-                      <span className={g.open ? "pill-arctic" : "pill-neutral text-mute"}>
-                        {g.open && <span className="dot" />}
-                        {g.open ? "Available" : "Closed"}
+                      <span className="num text-right">
+                        <span className="block text-[11px] text-mute">Rate</span>
+                        <span className="block text-sm font-semibold whitespace-nowrap">${usd(rate, 2)}/h</span>
                       </span>
-                      <span className="num hidden text-right sm:block">
-                        <span className="block text-sm font-semibold">${usd(rate, 4)}/h</span>
-                        <span className="block text-[11px] text-mute line-through">${g.rateCreditsPerHour.toFixed(3)}</span>
-                      </span>
-                      <span className="num col-span-3 text-right sm:col-span-1 sm:min-w-28">
+                      <span className="num text-right sm:min-w-24">
                         <span className="block text-[11px] text-mute">{minutes} min</span>
-                        <span className="block text-sm font-bold">${usd(cost, 4)}</span>
+                        <span className="block text-sm font-bold whitespace-nowrap">${usd(cost, 2)}</span>
                       </span>
                     </button>
                   );
@@ -326,10 +338,15 @@ export default function RedeemForGpu() {
           ) : (
             <div className="space-y-4">
               <h2 className="text-lg font-bold tracking-tight">LATENS offers for {sku}</h2>
-              {latens.error && <Callout>{latens.error.message}</Callout>}
-              <pre className="max-h-64 overflow-auto rounded-xl border border-ink/[0.07] bg-ink/[0.03] p-4 font-mono text-xs leading-relaxed text-ink/80">
-                {latens.data ? JSON.stringify(latens.data, null, 2) : "Loading…"}
-              </pre>
+              {latens.isError ? (
+                <Callout>Could not load LATENS offers ({latens.error.message}).</Callout>
+              ) : latens.isLoading ? (
+                <div className="skeleton h-32 rounded-xl" />
+              ) : (
+                <pre className="max-h-64 overflow-auto rounded-xl border border-ink/[0.07] bg-ink/[0.03] p-4 font-mono text-xs leading-relaxed text-ink/80">
+                  {JSON.stringify(latens.data, null, 2)}
+                </pre>
+              )}
               <div className="grid gap-4 sm:grid-cols-2">
                 <label className="space-y-1.5">
                   <span className="label">Model</span>
@@ -393,8 +410,8 @@ export default function RedeemForGpu() {
             <div className="glass-sub !py-3">
               <Stat
                 label="USDG to your wallet"
-                value={preview.data ? `$${usd(preview.data.vault.usdgOut, 4)}` : "—"}
-                sub={preview.data ? `fee $${usd(preview.data.vault.fee, 4)}` : undefined}
+                value={noSupply ? "—" : preview.data ? `$${usd(preview.data.vault.usdgOut, 4)}` : "—"}
+                sub={noSupply ? undefined : preview.data ? `fee $${usd(preview.data.vault.fee, 4)}` : undefined}
               />
             </div>
             <label className="space-y-1.5">
@@ -403,8 +420,9 @@ export default function RedeemForGpu() {
             </label>
           </div>
 
+          {noSupply && <ZeroSupplyNote />}
           <div className="grid gap-3 md:grid-cols-2">
-            <StepButton n={1} done={!!redeemTx} disabled={!address || !preview.data || shares === 0n} onClick={step1}>
+            <StepButton n={1} done={!!redeemTx} disabled={!address || noSupply || !preview.data || shares === 0n} onClick={step1}>
               Redeem {credits(shares)} {sku} to wallet
             </StepButton>
             <StepButton
@@ -475,6 +493,15 @@ export default function RedeemForGpu() {
 }
 
 const EXPLORER_TX = "https://robinhoodchain.blockscout.com/tx/";
+
+function ZeroSupplyNote() {
+  return (
+    <div className="flex items-center gap-2.5 rounded-xl border border-ink/10 bg-white/70 px-4 py-2.5 text-sm text-mute">
+      <span className="size-1.5 shrink-0 rounded-full bg-mute" />
+      No credits in circulation yet — mint first.
+    </div>
+  );
+}
 
 function Callout({ children }: { children: ReactNode }) {
   return (

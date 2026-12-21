@@ -1,7 +1,7 @@
 import { createConfig, http } from "wagmi";
 import { injected } from "wagmi/connectors";
 import { isAddress, type Address } from "viem";
-import { ADDRESSES, robinhoodChain, setTexelApiBase } from "@azhar/sdk";
+import { ADDRESSES, robinhoodChain, setLatensApiBase, setTexelApiBase } from "@azhar/sdk";
 
 const vaultEnv = process.env.NEXT_PUBLIC_CREDIT_VAULT;
 
@@ -22,12 +22,14 @@ function parseApiUrl(value: string | undefined): string | undefined {
 }
 
 /**
- * Optional stateless API (apps/api). When set, Texel calls go through `${API_URL}/api/texel/...`, which adds the
- * CORS headers Texel lacks; x402 payments are still verified and signed here, in the browser wallet.
- * Unset: Texel is called directly (blocked by CORS in browsers; the page then points to the SDK and MCP).
+ * Optional stateless API (apps/api). When set, Texel and LATENS calls go through `${API_URL}/api/texel/...` and
+ * `${API_URL}/api/latens/...`, which add the CORS headers both vendors lack. Payments are still verified and signed
+ * here, in the browser wallet. Unset: Texel is called directly (blocked by CORS in browsers; the page then points to
+ * the SDK and MCP) and the LATENS option is disabled.
  */
 export const API_URL = parseApiUrl(process.env.NEXT_PUBLIC_API_URL);
 setTexelApiBase(API_URL ? `${API_URL}/api/texel` : undefined);
+setLatensApiBase(API_URL ? `${API_URL}/api/latens` : undefined);
 
 export const wagmiConfig = createConfig({
   chains: [robinhoodChain],

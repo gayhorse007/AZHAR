@@ -30,6 +30,10 @@ import {
   setTexelApiBase,
   getTexelApiBase,
   listTexelGpus,
+  setLatensApiBase,
+  getLatensApiBase,
+  listLatensOffers,
+  redeemForLatens,
 } from "../src/index.js";
 
 const VAULT = "0x00000000000000000000000000000000000000aa" as const;
@@ -287,5 +291,44 @@ describe("texel api base", () => {
     }
     expect(getTexelApiBase()).toBe("https://texel.run/api/v1");
     expect(() => setTexelApiBase("ftp://x")).toThrow(/http/);
+  });
+});
+
+describe("latens api base", () => {
+  it("routes offers through a configured proxy and resets", async () => {
+    const urls: string[] = [];
+    const fetchImpl = (async (u: string) => {
+      urls.push(u);
+      return new Response(JSON.stringify({ data: [] }));
+    }) as unknown as typeof fetch;
+    setLatensApiBase("https://api.example.com/api/latens/");
+    try {
+      await listLatensOffers({ model: "H100 SXM", limit: 1 }, fetchImpl);
+      expect(urls[0]).toMatch(/^https:\/\/api\.example\.com\/api\/latens\/offers\?/);
+    } finally {
+      setLatensApiBase();
+    }
+    expect(getLatensApiBase()).toBe("https://latens.trade/api/v1/agent");
+    expect(() => setLatensApiBase("ftp://x")).toThrow(/http/);
+  });
+
+  it("refuses to pay when a proxy reports a treasury other than the pinned one", async () => {
+    const sent: unknown[] = [];
+    const fetchImpl = (async () =>
+      new Response(JSON.stringify({ read_only: false, treasury_settlement_address: USER }))) as unknown as typeof fetch;
+    setLatensApiBase("https://api.example.com/api/latens");
+    try {
+      await expect(
+        redeemForLatens({
+          wallet: USER,
+          request: { gpuModel: "H100 SXM", gpuCount: 1, durationHours: 1, paymentAsset: "USDG", sshPublicKey: "ssh-ed25519 AAAA", maxSpendUsd: 5 },
+          executor: { sendTx: async (tx) => (sent.push(tx), "0x01"), waitForTx: async () => {} },
+          fetchImpl,
+        }),
+      ).rejects.toThrow(/treasury/);
+    } finally {
+      setLatensApiBase();
+    }
+    expect(sent).toHaveLength(0);
   });
 });

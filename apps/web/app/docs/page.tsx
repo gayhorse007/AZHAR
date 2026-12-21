@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { ADDRESSES } from "@azhar/sdk";
 import { VAULT } from "@/lib/config";
+import { AddressLink } from "@/components/AddressLink";
 
 const EXPLORER = "https://robinhoodchain.blockscout.com/address/";
 
@@ -73,17 +74,10 @@ export default function Docs() {
           <h2 className="px-6 pt-6 pb-4 text-xl font-bold tracking-tight">Contracts (Robinhood Chain, 4663)</h2>
           <div className="divide-y divide-ink/[0.07] border-t border-ink/[0.07]">
             {ROWS.map(([name, addr]) => (
-              <div key={name} className="flex flex-col gap-1 px-6 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-                <span className="text-sm font-medium">{name}</span>
+              <div key={name} className="flex items-center justify-between gap-3 px-6 py-3">
+                <span className="min-w-0 text-sm font-medium">{name}</span>
                 {addr ? (
-                  <a
-                    className="num font-mono text-xs break-all text-ocean transition hover:text-cobalt"
-                    href={EXPLORER + addr}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    {addr} <span aria-hidden>↗</span>
-                  </a>
+                  <AddressLink address={addr} href={EXPLORER + addr} />
                 ) : (
                   <span className="text-xs text-mute">not deployed</span>
                 )}

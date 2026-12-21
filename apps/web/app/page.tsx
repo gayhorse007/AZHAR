@@ -26,6 +26,8 @@ function CreditCard({ symbol, gpu, state }: { symbol: string; gpu: string; state
   const tvl = state ? state.reserve + state.polAccrued : undefined;
   const polPct = state && state.polThreshold > 0n ? Math.min(100, Number((state.polAccrued * 10_000n) / state.polThreshold) / 100) : 0;
   const stale = !!state && !state.reference.fresh;
+  // Nothing minted and no POL yet: tuck the all-zero rows into one compact line.
+  const empty = !!state && state.supply === 0n && state.polDeployed === 0n;
   return (
     <div className="glass glass-hover flex flex-col gap-6">
       <div className="flex items-center justify-between gap-3">
@@ -57,12 +59,30 @@ function CreditCard({ symbol, gpu, state }: { symbol: string; gpu: string; state
         />
       </div>
 
+      {empty && state ? (
+        <div className="space-y-4 border-t border-ink/[0.08] pt-5">
+          <div className="grid grid-cols-2 gap-x-6 gap-y-4">
+            <Stat label="Implied GPU-h / credit" value={hours18(state.impliedHours)} />
+            <Stat label="Mint/redeem fee" value={`${(state.feeBps / 100).toFixed(2)}%`} />
+          </div>
+          <div className="num flex flex-wrap gap-x-3 gap-y-1 rounded-xl bg-ink/[0.04] px-3.5 py-2.5 text-xs text-mute">
+            <span className="font-semibold text-ink">Not minted yet</span>
+            <span>Reserve ${usd(state.reserve)}</span>
+            <span>{state.uniswap ? `Pool $${usd(state.uniswap.priceUsdgPerCredit, 4)}` : "No pool"}</span>
+            <span>
+              POL ${usd(state.polAccrued)} / ${usd(state.polThreshold)}
+            </span>
+          </div>
+        </div>
+      ) : (
       <div className="grid grid-cols-2 gap-x-6 gap-y-4 border-t border-ink/[0.08] pt-5">
         <Stat label="Implied GPU-h / credit" value={hours18(state?.impliedHours)} />
         <Stat label="Mint/redeem fee" value={state ? `${(state.feeBps / 100).toFixed(2)}%` : "—"} />
         <Stat label="Reserve" value={state ? `$${usd(state.reserve)}` : "—"} />
         <Stat label="Supply" value={credits(state?.supply, 2)} />
-        <Stat label="TVL (reserve + POL accrued)" value={tvl !== undefined ? `$${usd(tvl)}` : "—"} />
+        <div className="min-w-0" title="Reserve plus POL fees accrued but not yet seeded">
+          <Stat label="TVL" value={tvl !== undefined ? `$${usd(tvl)}` : "—"} sub="Reserve + POL accrued" />
+        </div>
         <Stat
           label="Uniswap v3 price"
           value={state?.uniswap ? `$${usd(state.uniswap.priceUsdgPerCredit, 4)}` : "No pool"}
@@ -76,6 +96,7 @@ function CreditCard({ symbol, gpu, state }: { symbol: string; gpu: string; state
         </div>
         <Stat label="POL deployed" value={state ? `$${usd(state.polDeployed)}` : "—"} />
       </div>
+      )}
 
       <div className="mt-auto flex items-center justify-between gap-3 border-t border-ink/[0.08] pt-4 text-xs text-mute">
         <span className="num truncate">{state ? `Ref ${utc(state.reference.updatedAt)}` : "\u00a0"}</span>
@@ -120,7 +141,8 @@ export default function Dashboard() {
   return (
     <div>
       <section className="mx-auto max-w-3xl pt-4 pb-14 text-center">
-        <h1 className="display text-5xl font-bold leading-[1.02] text-ink sm:text-7xl">Liquid GPU compute, on-chain.</h1>
+        <h1 className="display text-5xl font-bold leading-[1.02] text-ink sm:text-7xl">Liquid GPU compute, <span className="whitespace-nowrap">on-chain.</span>
+        </h1>
         <p className="mx-auto mt-6 max-w-xl text-lg leading-relaxed text-mute">
           Mint USDG-backed H100, H200, A100 and L40S credits on Robinhood Chain. Redeem anytime for USDG or spin up live
           GPUs.

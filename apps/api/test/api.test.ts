@@ -145,6 +145,33 @@ describe("http api", () => {
     expect(r.headers.get("access-control-allow-origin")).toBe(WEB);
   });
 
+  it("proxies LATENS to its fixed agent API, forwarding only the wallet and payment headers", async () => {
+    calls.length = 0;
+    const g = await fetch(`${base}/api/latens/offers?model=H100+SXM&limit=10`, { headers: { origin: WEB } });
+    expect(g.status).toBe(200);
+    expect(g.headers.get("access-control-allow-origin")).toBe(WEB);
+    expect(calls[0]!.url).toBe("https://latens.trade/api/v1/agent/offers?model=H100+SXM&limit=10");
+
+    const wallet = "0x68080cDadFd3D3EC6A6aF0662dC14A6121FDD7e5";
+    const p = await fetch(`${base}/api/latens/execute`, {
+      method: "POST",
+      headers: { origin: WEB, "content-type": "application/json", "x-latens-wallet": wallet, "x-payment": "abc", authorization: "Bearer x" },
+      body: JSON.stringify({ gpuModel: "H100 SXM" }),
+    });
+    expect(p.status).toBe(200);
+    expect(calls[1]!.url).toBe("https://latens.trade/api/v1/agent/execute");
+    expect(calls[1]!.headers["x-latens-wallet"]).toBe(wallet);
+    expect(calls[1]!.headers["x-payment"]).toBe("abc");
+    expect(calls[1]!.headers.authorization).toBeUndefined();
+
+    const pre = await fetch(`${base}/api/latens/execute`, {
+      method: "OPTIONS",
+      headers: { origin: WEB, "access-control-request-method": "POST", "access-control-request-headers": "content-type, x-latens-wallet, x-payment" },
+    });
+    expect(pre.status).toBe(204);
+    expect((await fetch(`${base}/api/latens/..%2fadmin`, { headers: { origin: WEB } })).status).toBe(400);
+  });
+
   it("forwards the x402 challenge and the payment signature", async () => {
     calls.length = 0;
     const body = JSON.stringify({ gpu: "h100", minutes: 10 });

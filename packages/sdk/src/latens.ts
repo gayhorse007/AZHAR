@@ -6,6 +6,29 @@ import { buildRedeemToVendor, orderRef as makeOrderRef, type UnsignedTx } from "
 import { base64Encode, sameAddress, type FetchLike, type TxExecutor } from "./util.js";
 import type { SkuInput } from "./vault.js";
 
+const LATENS_AGENT_API = `${LATENS_BASE}/api/v1/agent`;
+let latensApiBase: string = LATENS_AGENT_API;
+
+/**
+ * Route LATENS agent calls (offers, status, execute) through another base URL, e.g. a stateless proxy that adds the
+ * CORS headers LATENS lacks (`https://api.example.com/api/latens`). While proxied, the treasury the proxy reports
+ * must equal the pinned `ADDRESSES.latensTreasury`, so a proxy cannot redirect the USDG transfer.
+ * Call with no argument to go back to LATENS directly.
+ */
+export function setLatensApiBase(base?: string): void {
+  if (!base) {
+    latensApiBase = LATENS_AGENT_API;
+    return;
+  }
+  const u = new URL(base);
+  if (u.protocol !== "https:" && u.protocol !== "http:") throw new Error("LATENS API base must be an http(s) URL");
+  latensApiBase = base.replace(/\/+$/, "");
+}
+
+export function getLatensApiBase(): string {
+  return latensApiBase;
+}
+
 export interface LatensOfferQuery {
   model: string;
   /** 1..100 */
@@ -26,7 +49,7 @@ export async function listLatensOffers(query: LatensOfferQuery, fetchImpl: Fetch
   if (query.provider) params.set("provider", query.provider);
   if (query.region) params.set("region", query.region);
   if (query.available_only !== undefined) params.set("available_only", String(query.available_only));
-  const res = await fetchImpl(`${LATENS_BASE}/api/v1/agent/offers?${params.toString()}`);
+  const res = await fetchImpl(`${latensApiBase}/offers?${params.toString()}`);
   if (!res.ok) throw new Error(`LATENS offers failed: HTTP ${res.status}`);
   return res.json();
 }
@@ -46,7 +69,7 @@ export async function getLatensStatus(fetchImpl: FetchLike = fetch): Promise<{
   treasury_settlement_address?: string;
   [k: string]: unknown;
 }> {
-  const res = await fetchImpl(`${LATENS_BASE}/api/v1/agent/status`);
+  const res = await fetchImpl(`${latensApiBase}/status`);
   if (!res.ok) throw new Error(`LATENS status failed: HTTP ${res.status}`);
   return res.json() as Promise<{ read_only?: boolean; treasury_settlement_address?: string }>;
 }
@@ -164,6 +187,9 @@ export async function redeemForLatens(opts: RedeemForLatensOptions): Promise<{
   const status = await getLatensStatus(f);
   if (status.read_only) throw new Error("LATENS is read-only right now");
   if (!status.treasury_settlement_address) throw new Error("LATENS status has no treasury_settlement_address");
+  if (latensApiBase !== LATENS_AGENT_API && !sameAddress(status.treasury_settlement_address, ADDRESSES.latensTreasury)) {
+    throw new Error("Proxied LATENS status reports an unexpected treasury; refusing to pay");
+  }
 
   let redeemTx: Hex | undefined;
   if (opts.redeem) {
@@ -177,7 +203,7 @@ export async function redeemForLatens(opts: RedeemForLatensOptions): Promise<{
     await opts.executor.waitForTx(redeemTx);
   }
 
-  const url = `${LATENS_BASE}/api/v1/agent/execute`;
+  const url = `${latensApiBase}/execute`;
   const headers = { "content-type": "application/json", "X-Latens-Wallet": opts.wallet };
   const body = JSON.stringify(opts.request);
   const first = await f(url, { method: "POST", headers, body });

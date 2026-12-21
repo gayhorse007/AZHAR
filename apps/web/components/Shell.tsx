@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAccount, useConnect, useDisconnect, useSwitchChain } from "wagmi";
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { robinhoodChain } from "@azhar/sdk";
 import { VAULT } from "@/lib/config";
 import { short } from "@/lib/format";
@@ -45,17 +45,83 @@ function WalletButton() {
   const { disconnect } = useDisconnect();
   const { switchChain } = useSwitchChain();
 
+  const [notice, setNotice] = useState<"none" | "error" | null>(null);
+  const [connectError, setConnectError] = useState("");
+  const popRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!notice) return;
+    const close = (e: MouseEvent) => {
+      if (popRef.current && !popRef.current.contains(e.target as Node)) setNotice(null);
+    };
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setNotice(null);
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [notice]);
+
   const base = "inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold transition whitespace-nowrap";
   if (!isConnected) {
     const c = connectors[0];
+    const onConnect = () => {
+      // The injected connector exists even without an extension; it then fails silently. Say so instead.
+      if (typeof window === "undefined" || !(window as { ethereum?: unknown }).ethereum) {
+        setNotice("none");
+        return;
+      }
+      if (!c) return;
+      connect(
+        { connector: c },
+        {
+          onError: (e) => {
+            setConnectError(e.message.split("\n")[0] ?? "Connection failed");
+            setNotice("error");
+          },
+        },
+      );
+    };
     return (
-      <button
-        className={`${base} border border-ink/20 bg-white/60 text-ink backdrop-blur-md hover:border-ink/40 hover:bg-white disabled:opacity-40`}
-        disabled={!c || isPending}
-        onClick={() => c && connect({ connector: c })}
-      >
-        {isPending ? "Connecting…" : "Connect Wallet"}
-      </button>
+      <div ref={popRef} className="relative">
+        <button
+          className={`${base} border border-ink/20 bg-white/60 text-ink backdrop-blur-md hover:border-ink/40 hover:bg-white disabled:opacity-40`}
+          disabled={isPending}
+          aria-expanded={notice !== null}
+          onClick={onConnect}
+        >
+          {isPending ? "Connecting…" : "Connect Wallet"}
+        </button>
+        {notice && (
+          <div
+            role="status"
+            className="absolute top-full right-0 z-50 mt-2 w-72 rounded-2xl border border-white/90 bg-white/90 p-4 text-sm shadow-[0_18px_50px_rgba(25,53,70,0.16)] ring-1 ring-ink/[0.08] backdrop-blur-xl"
+          >
+            {notice === "none" ? (
+              <>
+                <div className="font-semibold text-ink">No browser wallet detected</div>
+                <p className="mt-1 text-xs leading-relaxed text-mute">
+                  Install a wallet extension, then reload this page. Add Robinhood Chain (4663) when prompted.
+                </p>
+                <div className="mt-3 flex gap-2">
+                  <a className="btn !px-3.5 !py-1.5 text-xs" href="https://metamask.io/download/" target="_blank" rel="noreferrer">
+                    MetaMask ↗
+                  </a>
+                  <a className="btn-outline !px-3.5 !py-1.5 text-xs" href="https://rabby.io/" target="_blank" rel="noreferrer">
+                    Rabby ↗
+                  </a>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="font-semibold text-ink">Could not connect</div>
+                <p className="mt-1 text-xs leading-relaxed break-words text-mute">{connectError}</p>
+              </>
+            )}
+          </div>
+        )}
+      </div>
     );
   }
   if (chainId !== robinhoodChain.id) {
@@ -152,8 +218,13 @@ export function Shell({ children }: { children: ReactNode }) {
 
         <main className="py-10 sm:py-14">{children}</main>
 
-        <footer className="border-t border-ink/[0.08] py-8 text-xs text-mute">
-          Robinhood Chain (4663) · Unaudited contracts · All times UTC · Non-custodial
+        <footer className="flex flex-wrap justify-center gap-x-2 gap-y-1 border-t border-ink/[0.08] py-8 text-center text-xs text-mute sm:justify-start sm:text-left">
+          {/* Two balanced halves, so a narrow screen breaks between them rather than orphaning one item. */}
+          <span className="whitespace-nowrap">Robinhood Chain (4663) · Unaudited contracts</span>
+          <span className="hidden sm:inline" aria-hidden>
+            ·
+          </span>
+          <span className="whitespace-nowrap">All times UTC · Non-custodial</span>
         </footer>
       </div>
     </div>

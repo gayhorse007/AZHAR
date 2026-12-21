@@ -1,12 +1,13 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-/** Request headers browsers may send: JSON, x402 payment signatures (v2 and v1), MCP and its auth. */
+/** Request headers browsers may send: JSON, x402 payment signatures (v2 and v1), LATENS wallet, MCP and its auth. */
 export const ALLOWED_REQUEST_HEADERS = [
   "content-type",
   "accept",
   "authorization",
   "payment-signature",
   "x-payment",
+  "x-latens-wallet",
   "mcp-protocol-version",
   "mcp-session-id",
   "last-event-id",

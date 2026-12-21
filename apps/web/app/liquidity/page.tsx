@@ -100,13 +100,20 @@ export default function Liquidity() {
                   <Stat
                     label="Position NFT"
                     value={st && st.polTokenId > 0n ? `#${st.polTokenId}` : "—"}
-                    sub={st ? `Ticks ${st.tickLower} … ${st.tickUpper}` : undefined}
                   />
                   <Stat
                     label="Pool depth"
                     value={st?.uniswap ? `$${usd(st.uniswap.usdgDepth)}` : "—"}
                     sub={st?.uniswap ? `${credits(st.uniswap.creditDepth, 2)} ${s.symbol}` : undefined}
                   />
+                  {st && (
+                    <div className="col-span-2 min-w-0">
+                      <div className="label">Tick range</div>
+                      <div className="num mt-1 font-mono text-xs break-words text-ink">
+                        {st.tickLower} … {st.tickUpper}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 <div className="mt-auto flex flex-wrap gap-2">

@@ -1,6 +1,7 @@
 import { readEnv, type ServerEnv } from "@azhar/mcp/server";
 
 export const TEXEL_UPSTREAM = "https://texel.run/api/v1";
+export const LATENS_UPSTREAM = "https://latens.trade/api/v1/agent";
 const MIN_TOKEN_LENGTH = 24;
 
 export interface ApiConfig {
@@ -13,6 +14,7 @@ export interface ApiConfig {
   /** True only when ALLOW_REMOTE_SIGNING=true, MCP_AUTH_TOKEN and AGENT_PRIVATE_KEY are all set. */
   remoteSigning: boolean;
   texelUpstream: string;
+  latensUpstream: string;
   /** Environment handed to the MCP tools. Has no private key unless remote signing is enabled. */
   mcpEnv: ServerEnv;
 }
@@ -71,6 +73,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     mcpAuthToken,
     remoteSigning,
     texelUpstream: TEXEL_UPSTREAM,
+    latensUpstream: LATENS_UPSTREAM,
     mcpEnv,
   };
 }

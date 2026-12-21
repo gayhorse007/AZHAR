@@ -6,7 +6,7 @@ const BODY_LIMIT = 64 * 1024;
 const UPSTREAM_TIMEOUT_MS = 30_000;
 
 /** Request headers forwarded to Texel. Everything else (cookies, auth, client IPs) is dropped. */
-const FORWARD_REQUEST = ["content-type", "accept", "payment-signature", "x-payment"];
+const TEXEL_FORWARD_REQUEST = ["content-type", "accept", "payment-signature", "x-payment"];
 /** Response headers passed back. Set-Cookie and hop-by-hop headers are dropped. */
 const FORWARD_RESPONSE = [
   "content-type",
@@ -38,25 +38,36 @@ export function isSafePath(path: string): boolean {
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
+export interface UpstreamSpec {
+  /** Route prefix on this API, e.g. `/api/texel/`. */
+  prefix: string;
+  /** Fixed upstream base, e.g. `https://texel.run/api/v1`. */
+  upstream: string;
+  /** Vendor name for error messages. */
+  name: string;
+  /** Request headers forwarded upstream (lowercase). */
+  forwardRequest: readonly string[];
+}
+
 /**
- * Stateless proxy: `/api/texel/<path>?<query>` -> `<upstream>/<path>?<query>`. The upstream host is fixed, so this
+ * Stateless proxy: `<prefix><path>?<query>` -> `<upstream>/<path>?<query>`. The upstream host is fixed, so this
  * is not an open proxy. Nothing about the request (headers, body, instance ids) is logged or kept.
  */
-export async function proxyTexel(
+export async function proxyUpstream(
   req: IncomingMessage,
   res: ServerResponse,
   url: URL,
-  upstream: string,
+  spec: UpstreamSpec,
   fetchImpl: FetchLike = fetch,
 ): Promise<void> {
   const method = req.method ?? "GET";
   if (method !== "GET" && method !== "POST") throw new HttpError(405, "Method not allowed");
 
-  const path = url.pathname.slice(TEXEL_PREFIX.length);
-  if (!isSafePath(path)) throw new HttpError(400, "Invalid Texel path");
+  const path = url.pathname.slice(spec.prefix.length);
+  if (!isSafePath(path)) throw new HttpError(400, `Invalid ${spec.name} path`);
 
   const headers = new Headers();
-  for (const name of FORWARD_REQUEST) {
+  for (const name of spec.forwardRequest) {
     const v = req.headers[name];
     if (typeof v === "string") headers.set(name, v);
   }
@@ -72,7 +83,7 @@ export async function proxyTexel(
 
   let upstreamRes: Response;
   try {
-    upstreamRes = await fetchImpl(`${upstream}/${path}${url.search}`, {
+    upstreamRes = await fetchImpl(`${spec.upstream}/${path}${url.search}`, {
       method,
       headers,
       body: body && body.length > 0 ? new Uint8Array(body) : undefined,
@@ -80,7 +91,7 @@ export async function proxyTexel(
       signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     });
   } catch {
-    sendJson(res, 502, { error: "Texel is unreachable" });
+    sendJson(res, 502, { error: `${spec.name} is unreachable` });
     return;
   }
 
@@ -94,4 +105,18 @@ export async function proxyTexel(
   out["cache-control"] = "no-store";
   res.writeHead(upstreamRes.status, out);
   res.end(data);
+}
+
+/** `/api/texel/*` -> Texel's public API. */
+export function proxyTexel(req: IncomingMessage, res: ServerResponse, url: URL, upstream: string, fetchImpl?: FetchLike) {
+  return proxyUpstream(req, res, url, { prefix: TEXEL_PREFIX, upstream, name: "Texel", forwardRequest: TEXEL_FORWARD_REQUEST }, fetchImpl);
+}
+
+export const LATENS_PREFIX = "/api/latens/";
+/** X-Latens-Wallet names the paying wallet (public); X-Payment carries the quote id and payment tx hash. */
+const LATENS_FORWARD_REQUEST = ["content-type", "accept", "x-payment", "x-latens-wallet"];
+
+/** `/api/latens/*` -> LATENS agent API (`https://latens.trade/api/v1/agent`). */
+export function proxyLatens(req: IncomingMessage, res: ServerResponse, url: URL, upstream: string, fetchImpl?: FetchLike) {
+  return proxyUpstream(req, res, url, { prefix: LATENS_PREFIX, upstream, name: "LATENS", forwardRequest: LATENS_FORWARD_REQUEST }, fetchImpl);
 }
