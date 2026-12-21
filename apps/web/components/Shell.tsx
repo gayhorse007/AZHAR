@@ -2,11 +2,9 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useAccount, useConnect, useDisconnect, useSwitchChain } from "wagmi";
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { robinhoodChain } from "@azhar/sdk";
+import type { ReactNode } from "react";
 import { VAULT } from "@/lib/config";
-import { short } from "@/lib/format";
+import { WalletButton } from "@/components/WalletButton";
 
 const NAV = [
   { href: "/", label: "Dashboard" },
@@ -39,114 +37,6 @@ export function Mark({ className = "size-6" }: { className?: string }) {
   );
 }
 
-function WalletButton() {
-  const { address, chainId, isConnected } = useAccount();
-  const { connect, connectors, isPending } = useConnect();
-  const { disconnect } = useDisconnect();
-  const { switchChain } = useSwitchChain();
-
-  const [notice, setNotice] = useState<"none" | "error" | null>(null);
-  const [connectError, setConnectError] = useState("");
-  const popRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!notice) return;
-    const close = (e: MouseEvent) => {
-      if (popRef.current && !popRef.current.contains(e.target as Node)) setNotice(null);
-    };
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setNotice(null);
-    document.addEventListener("mousedown", close);
-    document.addEventListener("keydown", esc);
-    return () => {
-      document.removeEventListener("mousedown", close);
-      document.removeEventListener("keydown", esc);
-    };
-  }, [notice]);
-
-  const base = "inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold transition whitespace-nowrap";
-  if (!isConnected) {
-    const c = connectors[0];
-    const onConnect = () => {
-      // The injected connector exists even without an extension; it then fails silently. Say so instead.
-      if (typeof window === "undefined" || !(window as { ethereum?: unknown }).ethereum) {
-        setNotice("none");
-        return;
-      }
-      if (!c) return;
-      connect(
-        { connector: c },
-        {
-          onError: (e) => {
-            setConnectError(e.message.split("\n")[0] ?? "Connection failed");
-            setNotice("error");
-          },
-        },
-      );
-    };
-    return (
-      <div ref={popRef} className="relative">
-        <button
-          className={`${base} border border-ink/20 bg-white/60 text-ink backdrop-blur-md hover:border-ink/40 hover:bg-white disabled:opacity-40`}
-          disabled={isPending}
-          aria-expanded={notice !== null}
-          onClick={onConnect}
-        >
-          {isPending ? "Connecting…" : "Connect Wallet"}
-        </button>
-        {notice && (
-          <div
-            role="status"
-            className="absolute top-full right-0 z-50 mt-2 w-72 rounded-2xl border border-white/90 bg-white/90 p-4 text-sm shadow-[0_18px_50px_rgba(25,53,70,0.16)] ring-1 ring-ink/[0.08] backdrop-blur-xl"
-          >
-            {notice === "none" ? (
-              <>
-                <div className="font-semibold text-ink">No browser wallet detected</div>
-                <p className="mt-1 text-xs leading-relaxed text-mute">
-                  Install a wallet extension, then reload this page. Add Robinhood Chain (4663) when prompted.
-                </p>
-                <div className="mt-3 flex gap-2">
-                  <a className="btn !px-3.5 !py-1.5 text-xs" href="https://metamask.io/download/" target="_blank" rel="noreferrer">
-                    MetaMask ↗
-                  </a>
-                  <a className="btn-outline !px-3.5 !py-1.5 text-xs" href="https://rabby.io/" target="_blank" rel="noreferrer">
-                    Rabby ↗
-                  </a>
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="font-semibold text-ink">Could not connect</div>
-                <p className="mt-1 text-xs leading-relaxed break-words text-mute">{connectError}</p>
-              </>
-            )}
-          </div>
-        )}
-      </div>
-    );
-  }
-  if (chainId !== robinhoodChain.id) {
-    return (
-      <button
-        className={`${base} border border-amber-300 bg-amber-50/80 text-amber-900 backdrop-blur-md hover:bg-amber-100`}
-        onClick={() => switchChain({ chainId: robinhoodChain.id })}
-      >
-        <span className="size-1.5 rounded-full bg-amber-500" />
-        Switch to Robinhood Chain
-      </button>
-    );
-  }
-  return (
-    <button
-      className={`${base} border border-ink/15 bg-white/70 font-mono text-[13px] font-medium text-ink backdrop-blur-md hover:border-ink/30`}
-      onClick={() => disconnect()}
-      title="Disconnect"
-    >
-      <span className="dot" />
-      {short(address!)}
-    </button>
-  );
-}
-
 function NavPill({ path, className = "" }: { path: string; className?: string }) {
   return (
     <nav
@@ -171,29 +61,10 @@ function NavPill({ path, className = "" }: { path: string; className?: string })
   );
 }
 
-/** Hairline editorial frame with corner ticks. Purely decorative. */
-function Frame() {
-  const tick = "absolute size-3 text-ink/25";
-  const Plus = ({ className }: { className: string }) => (
-    <svg viewBox="0 0 12 12" className={`${tick} ${className}`} aria-hidden>
-      <path d="M6 0v12M0 6h12" stroke="currentColor" strokeWidth="1" />
-    </svg>
-  );
-  return (
-    <div className="pointer-events-none fixed inset-3 z-0 rounded-[20px] border border-ink/[0.08] sm:inset-4" aria-hidden>
-      <Plus className="-left-1.5 -top-1.5" />
-      <Plus className="-right-1.5 -top-1.5" />
-      <Plus className="-bottom-1.5 -left-1.5" />
-      <Plus className="-bottom-1.5 -right-1.5" />
-    </div>
-  );
-}
-
 export function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
   return (
     <div className="relative min-h-screen overflow-x-clip">
-      <Frame />
       <div className="relative z-10 mx-auto max-w-6xl px-6 sm:px-10">
         <header className="pt-8 pb-2">
           <div className="flex items-center justify-between gap-4">
@@ -217,15 +88,6 @@ export function Shell({ children }: { children: ReactNode }) {
         )}
 
         <main className="py-10 sm:py-14">{children}</main>
-
-        <footer className="flex flex-wrap justify-center gap-x-2 gap-y-1 border-t border-ink/[0.08] py-8 text-center text-xs text-mute sm:justify-start sm:text-left">
-          {/* Two balanced halves, so a narrow screen breaks between them rather than orphaning one item. */}
-          <span className="whitespace-nowrap">Robinhood Chain (4663) · Unaudited contracts</span>
-          <span className="hidden sm:inline" aria-hidden>
-            ·
-          </span>
-          <span className="whitespace-nowrap">All times UTC · Non-custodial</span>
-        </footer>
       </div>
     </div>
   );

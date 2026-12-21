@@ -2,12 +2,17 @@ import { createServer as createHttpServer, type IncomingMessage, type Server, ty
 import type { ApiConfig } from "./config.js";
 import { applyCors } from "./cors.js";
 import { HttpError, sendJson } from "./http.js";
+import { createPublicClient, http, type PublicClient } from "viem";
+import { robinhoodChain } from "@azhar/sdk";
+import { AGENT_PREFIX, DISCOVERY_PATHS, defaultAgentDeps, handleAgent, type AgentDeps } from "./agent.js";
 import { handleMcp } from "./mcp.js";
 import { LATENS_PREFIX, TEXEL_PREFIX, proxyLatens, proxyTexel, type FetchLike } from "./texel.js";
 
 export interface AppOptions {
   /** Upstream fetch for the Texel and LATENS proxies (tests inject a stub). */
   fetchImpl?: FetchLike;
+  /** SDK calls behind /api/v1 (tests inject stubs). Default: the SDK against RH_RPC_URL. */
+  agentDeps?: AgentDeps;
   /** Access log sink; receives only method, route group, status and duration. */
   log?: (line: string) => void;
 }
@@ -16,6 +21,9 @@ export interface AppOptions {
 function routeGroup(pathname: string): string {
   if (pathname === "/health") return "/health";
   if (pathname === "/mcp") return "/mcp";
+  if (DISCOVERY_PATHS.has(pathname)) return "/.well-known/x402";
+  // Agent routes carry no secrets in the path, but keep logs to fixed groups anyway.
+  if (pathname.startsWith(AGENT_PREFIX)) return pathname.startsWith("/api/v1/tx/") ? "/api/v1/tx/*" : pathname.startsWith("/api/v1/gpu/") ? "/api/v1/gpu/*" : "/api/v1/*";
   if (pathname.startsWith(TEXEL_PREFIX)) return "/api/texel/*";
   if (pathname.startsWith(LATENS_PREFIX)) return "/api/latens/*";
   return "other";
@@ -23,6 +31,12 @@ function routeGroup(pathname: string): string {
 
 export function createApp(config: ApiConfig, opts: AppOptions = {}): Server {
   const log = opts.log ?? ((line: string) => process.stdout.write(line + "\n"));
+  const agentDeps =
+    opts.agentDeps ??
+    defaultAgentDeps({
+      vault: config.mcpEnv.vault,
+      publicClient: createPublicClient({ chain: robinhoodChain, transport: http(config.mcpEnv.rpcUrl) }) as PublicClient,
+    });
 
   async function handle(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
     res.setHeader("X-Content-Type-Options", "nosniff");
@@ -32,6 +46,10 @@ export function createApp(config: ApiConfig, opts: AppOptions = {}): Server {
       if (req.method !== "GET" && req.method !== "HEAD") throw new HttpError(405, "Method not allowed");
       // Origins are public by nature (any site can probe them); listing them makes CORS setup checkable.
       sendJson(res, 200, { ok: true, corsOrigins: [...config.allowedOrigins] });
+      return;
+    }
+    if (DISCOVERY_PATHS.has(url.pathname) || url.pathname.startsWith(AGENT_PREFIX)) {
+      await handleAgent(req, res, url, agentDeps, config.texelUpstream, opts.fetchImpl);
       return;
     }
     if (url.pathname === "/mcp") {

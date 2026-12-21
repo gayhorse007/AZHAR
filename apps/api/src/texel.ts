@@ -81,17 +81,34 @@ export async function proxyUpstream(
     }
   }
 
+  await relay(res, `${spec.upstream}/${path}${url.search}`, { method, headers, body }, spec.name, fetchImpl);
+}
+
+/** Request headers `POST /api/v1/gpu/rent` forwards to Texel (x402 v2 and v1 payment headers). */
+export const TEXEL_PAYMENT_HEADERS = TEXEL_FORWARD_REQUEST;
+
+/**
+ * Sends one request to a fixed upstream URL and streams the answer back with only the allow-listed response
+ * headers (x402 challenge and receipt included). Nothing is logged or kept.
+ */
+export async function relay(
+  res: ServerResponse,
+  target: string,
+  init: { method: string; headers: Headers; body?: Buffer | undefined },
+  name: string,
+  fetchImpl: FetchLike = fetch,
+): Promise<void> {
   let upstreamRes: Response;
   try {
-    upstreamRes = await fetchImpl(`${spec.upstream}/${path}${url.search}`, {
-      method,
-      headers,
-      body: body && body.length > 0 ? new Uint8Array(body) : undefined,
+    upstreamRes = await fetchImpl(target, {
+      method: init.method,
+      headers: init.headers,
+      body: init.body && init.body.length > 0 ? new Uint8Array(init.body) : undefined,
       redirect: "manual",
       signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     });
   } catch {
-    sendJson(res, 502, { error: `${spec.name} is unreachable` });
+    sendJson(res, 502, { error: `${name} is unreachable` });
     return;
   }
 

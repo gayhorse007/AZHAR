@@ -22,7 +22,8 @@ contracts/        Foundry: CreditVault, ComputeCredit, tests, deploy scripts
 packages/sdk/     TypeScript SDK (viem, @x402/fetch, @x402/evm)
 packages/mcp/     stdio MCP server for AI agents (uses the SDK)
 apps/web/         Next.js static web app (wagmi + Tailwind), no server routes
-apps/api/         optional stateless API: /health, Texel CORS proxy, MCP over Streamable HTTP (Railway)
+apps/api/         optional stateless API: /health, Texel and LATENS CORS proxies, x402 agent API (/.well-known/x402,
+                  /api/v1/*: reads, quotes, unsigned tx builders, x402 GPU rent), MCP over Streamable HTTP (Railway)
 ```
 
 ## Contracts

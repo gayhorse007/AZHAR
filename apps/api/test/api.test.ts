@@ -4,6 +4,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { createApp } from "../src/app.js";
+import type { AgentDeps } from "../src/agent.js";
+import { decodeFunctionData } from "viem";
+import { ADDRESSES, SKUS, creditVaultAbi, type VaultState } from "@azhar/sdk";
 import { ConfigError, loadConfig, parseOrigins } from "../src/config.js";
 
 const WEB = "https://azhar.example.app";
@@ -18,7 +21,7 @@ interface UpstreamCall {
   body: string | undefined;
 }
 
-async function start(env: NodeJS.ProcessEnv, calls: UpstreamCall[] = [], logs: string[] = []) {
+async function start(env: NodeJS.ProcessEnv, calls: UpstreamCall[] = [], logs: string[] = [], agentDeps?: AgentDeps) {
   const config = loadConfig({ CORS_ALLOWED_ORIGINS: `${WEB}, http://localhost:3000`, RH_RPC_URL: "http://127.0.0.1:9", ...env });
   const fetchImpl = async (url: string, init?: RequestInit) => {
     const headers: Record<string, string> = {};
@@ -40,7 +43,7 @@ async function start(env: NodeJS.ProcessEnv, calls: UpstreamCall[] = [], logs: s
       headers: { "content-type": "application/json", "set-cookie": "tracking=1", "PAYMENT-RESPONSE": "receipt" },
     });
   };
-  const server = createApp(config, { fetchImpl, log: (l) => logs.push(l) });
+  const server = createApp(config, { fetchImpl, log: (l) => logs.push(l), agentDeps });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return { server, base, config };
@@ -264,5 +267,179 @@ describe("mcp auth", () => {
     );
     expect((await client.listTools()).tools.length).toBeGreaterThan(0);
     await client.close();
+  });
+});
+
+// ---------------------------------------------------------------- agent API (/api/v1, discovery, x402 rent)
+
+const RECIPIENT = "0x00000000000000000000000000000000000000bb";
+const CREDIT = "0x00000000000000000000000000000000000000c1";
+
+function vaultState(overrides: Partial<VaultState> = {}): VaultState {
+  return {
+    sku: "AION",
+    credit: CREDIT,
+    reserve: 1_000_000_000n,
+    supply: 266_000_000_000_000_000_000n,
+    backingPerCredit: 3_759_398n,
+    polAccrued: 0n,
+    polDeployed: 0n,
+    polThreshold: 100_000_000n,
+    polTokenId: 0n,
+    pool: "0x0000000000000000000000000000000000000000",
+    poolFee: 500,
+    tickLower: -887270,
+    tickUpper: 887270,
+    feeBps: 25,
+    paused: false,
+    reference: { price: 3_750_000n, updatedAt: 1_766_300_000, fresh: true },
+    impliedHours: 1_000_000_000_000_000_000n,
+    uniswap: null,
+    ...overrides,
+  } as VaultState;
+}
+
+function stubDeps(state: VaultState): AgentDeps {
+  return {
+    sdk: { vault: ADDRESSES.creditVault },
+    getVaultState: async () => state,
+    quoteMint: async (_s, usdgIn) => ({ usdgIn, vault: { shares: 26_600_000_000_000_000_000n, fee: 250_000n }, uniswap: null, best: "vault" }),
+    // What previewRedeem returns at zero supply: virtual shares make it meaningless.
+    quoteRedeem: async (_s, shares) => ({ shares, vault: { usdgOut: 99_750_000_000_000_000n, fee: 1n }, uniswap: null, best: "vault" }),
+    listTexelGpusForSku: async () => [{ id: "h100-sxm", name: "H100 SXM", vramGb: 80, rateCreditsPerHour: 3, open: true }],
+    listLatensOffersForSku: async () => [
+      {
+        model: "H100 SXM",
+        offers: { data: [{ id: "vast:1", provider: "vast", gpu_model: "H100 SXM", gpu_raw_name: "H100 SXM", gpu_count: 1, vram_per_gpu_gb: 80, hourly_price_usd: 1.79, availability_status: "available", region: "US" }] },
+      },
+    ],
+  } as AgentDeps;
+}
+
+describe("agent api", () => {
+  const calls: UpstreamCall[] = [];
+  const logs: string[] = [];
+  let server: Server;
+  let base: string;
+  let emptyServer: Server;
+  let emptyBase: string;
+
+  beforeAll(async () => {
+    ({ server, base } = await start({}, calls, logs, stubDeps(vaultState())));
+    ({ server: emptyServer, base: emptyBase } = await start({}, [], [], stubDeps(vaultState({ supply: 0n, reserve: 0n }))));
+  });
+  afterAll(async () => {
+    await stop(server);
+    await stop(emptyServer);
+  });
+
+  it("serves the x402 discovery manifest at both paths", async () => {
+    for (const p of ["/.well-known/x402", "/api/x402"]) {
+      const r = await fetch(`${base}${p}`, { headers: { origin: WEB } });
+      expect(r.status).toBe(200);
+      expect(r.headers.get("access-control-allow-origin")).toBe(WEB);
+      const m = (await r.json()) as Record<string, any>;
+      expect(m.chain.chainId).toBe(4663);
+      expect(m.contracts.creditVault).toBe(ADDRESSES.creditVault);
+      expect(m.contracts.usdg).toBe(ADDRESSES.usdg);
+      expect(m.contracts.credits.AION).toBe(CREDIT);
+      expect(m.mcp.url).toBe("/mcp");
+      expect(m.payments[0].payTo).toBe(ADDRESSES.texelCredits);
+      expect(m.endpoints.map((e: { path: string }) => e.path)).toContain("/api/v1/tx/mint");
+    }
+  });
+
+  it("returns vault and POL state with bigints as strings", async () => {
+    const v = (await (await fetch(`${base}/api/v1/vaults`)).json()) as Record<string, any>;
+    expect(v.vaults).toHaveLength(SKUS.length);
+    expect(v.vaults[0].supply).toBe("266000000000000000000");
+    expect(v.vaults[0].uniswap.pool).toBeNull();
+    const p = (await (await fetch(`${base}/api/v1/pol`)).json()) as Record<string, any>;
+    expect(p.pools[0].pol.threshold).toBe("100000000");
+    expect(p.pools[0].uniswap.tickLower).toBe(-887270);
+  });
+
+  it("quotes mints and refuses zero-supply redeems instead of returning virtual-share numbers", async () => {
+    const m = await fetch(`${base}/api/v1/quote?action=mint&sku=aion&amount=100`);
+    expect(m.status).toBe(200);
+    expect(((await m.json()) as Record<string, any>).quote.vault.shares).toBe("26600000000000000000");
+
+    const z = await fetch(`${emptyBase}/api/v1/quote?action=redeem&sku=AION&amount=1`);
+    expect(z.status).toBe(409);
+    const body = (await z.json()) as Record<string, any>;
+    expect(body.error).toBe("no_supply");
+    expect(JSON.stringify(body)).not.toContain("99750000000000000");
+
+    expect((await fetch(`${base}/api/v1/quote?action=swap&sku=AION&amount=1`)).status).toBe(409);
+    expect((await fetch(`${base}/api/v1/quote?action=burn&sku=AION&amount=1`)).status).toBe(400);
+    expect((await fetch(`${base}/api/v1/quote?action=mint&sku=XYZ&amount=1`)).status).toBe(400);
+    expect((await fetch(`${base}/api/v1/quote?action=mint&sku=AION&amount=-1`)).status).toBe(400);
+  });
+
+  it("normalizes Texel and LATENS offers", async () => {
+    const t = (await (await fetch(`${base}/api/v1/gpu/offers?provider=texel&sku=AION`)).json()) as Record<string, any>;
+    expect(t.offers[0]).toMatchObject({ provider: "texel", id: "h100-sxm", available: true, vramGb: 80 });
+    expect(t.offers[0].pricePerHourUsd).toBeCloseTo(2.1, 5);
+    const l = (await (await fetch(`${base}/api/v1/gpu/offers?provider=latens&sku=AION`)).json()) as Record<string, any>;
+    expect(l.offers[0]).toMatchObject({ provider: "latens", id: "vast:1", gpuModel: "H100 SXM", pricePerHourUsd: 1.79, available: true });
+  });
+
+  it("builds unsigned mint and redeem transactions for the caller's own wallet", async () => {
+    const post = (b: string, path: string, body: unknown) =>
+      fetch(`${b}/api/v1/tx/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+    const m = await post(base, "mint", { sku: "AION", usdgIn: "100", recipient: RECIPIENT, slippageBps: 50 });
+    expect(m.status).toBe(200);
+    const mint = (await m.json()) as Record<string, any>;
+    expect(mint.chainId).toBe(4663);
+    expect(mint.to).toBe(ADDRESSES.creditVault);
+    expect(mint.value).toBe("0");
+    expect(mint.approvalTx.to).toBe(ADDRESSES.usdg);
+    expect(mint.steps).toHaveLength(2);
+    const decoded = decodeFunctionData({ abi: creditVaultAbi, data: mint.data });
+    expect(decoded.functionName).toBe("mint");
+    expect(JSON.stringify(decoded.args, (_k, v) => (typeof v === "bigint" ? v.toString() : v))).toContain(RECIPIENT);
+
+    const r = await post(base, "redeem", { sku: "AION", credits: "1", recipient: RECIPIENT });
+    expect(r.status).toBe(200);
+    expect(((await r.json()) as Record<string, any>).approvalTx).toBeUndefined();
+
+    expect((await post(emptyBase, "redeem", { sku: "AION", credits: "1", recipient: RECIPIENT })).status).toBe(409);
+    expect((await post(base, "swap", { sku: "AION", direction: "buy", amountIn: "10", recipient: RECIPIENT })).status).toBe(409);
+    expect((await post(base, "pol", { sku: "AION", action: "seed" })).status).toBe(409);
+    expect((await post(base, "mint", { sku: "AION", usdgIn: "100", recipient: "nope" })).status).toBe(400);
+    expect((await fetch(`${base}/api/v1/tx/mint`)).status).toBe(405);
+  });
+
+  it("relays Texel's x402 challenge on /api/v1/gpu/rent and forwards the payment signature", async () => {
+    calls.length = 0;
+    const body = JSON.stringify({ gpu: "h100-sxm", minutes: 10, sshKey: "ssh-ed25519 AAAAC3Nza test" });
+    const first = await fetch(`${base}/api/v1/gpu/rent`, { method: "POST", headers: { origin: WEB, "content-type": "application/json" }, body });
+    expect(first.status).toBe(402);
+    expect(first.headers.get("payment-required")).toBe("eyJ4NDAyVmVyc2lvbiI6Mn0=");
+    expect(first.headers.get("access-control-expose-headers")).toContain("PAYMENT-REQUIRED");
+    expect(first.headers.get("set-cookie")).toBeNull();
+    expect(calls[0]!.url).toBe("https://texel.run/api/v1/instances");
+
+    const paid = await fetch(`${base}/api/v1/gpu/rent`, {
+      method: "POST",
+      headers: { origin: WEB, "content-type": "application/json", "payment-signature": "c2lnbmVk", cookie: "x=1" },
+      body,
+    });
+    expect(paid.status).toBe(200);
+    expect(paid.headers.get("payment-response")).toBe("receipt");
+    expect(calls[1]!.headers["payment-signature"]).toBe("c2lnbmVk");
+    expect(calls[1]!.headers.cookie).toBeUndefined();
+
+    const bad = (k: Record<string, unknown>) =>
+      fetch(`${base}/api/v1/gpu/rent`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(k) });
+    expect((await bad({ gpu: "h100-sxm", minutes: 5, sshKey: "ssh-ed25519 AAAA" })).status).toBe(400);
+    expect((await bad({ gpu: "../x", sshKey: "ssh-ed25519 AAAA" })).status).toBe(400);
+    expect((await bad({ gpu: "h100-sxm", sshKey: "-----BEGIN OPENSSH PRIVATE KEY-----" })).status).toBe(400);
+  });
+
+  it("logs only fixed route groups for agent routes", () => {
+    expect(logs.some((l) => l.includes("/api/v1/tx/*"))).toBe(true);
+    expect(logs.join("\n")).not.toMatch(/c2lnbmVk|ssh-ed25519|h100-sxm|0x0{38}bb/);
   });
 });

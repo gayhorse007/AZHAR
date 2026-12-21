@@ -250,7 +250,7 @@ user's wallet in the browser. The two hosted pieces only serve code and relay re
 | Piece | Where | Holds state? | Holds keys? |
 | --- | --- | --- | --- |
 | `apps/web` (static Next.js export) | Vercel | no | no |
-| `apps/api` (`/health`, Texel proxy, MCP over HTTP) | Railway | no (no database, no volume) | no, unless you explicitly enable remote signing |
+| `apps/api` (`/health`, Texel and LATENS proxies, agent API, MCP over HTTP) | Railway | no (no database, no volume) | no, unless you explicitly enable remote signing |
 
 Deploy the API first, so you know its URL when you configure the web app.
 
@@ -286,6 +286,10 @@ Deploy the API first, so you know its URL when you configure the web app.
    The deploy logs should show one line such as
    `azhar-api listening on 0.0.0.0:8080 | cors: ... | mcp auth: token | signing: disabled`.
 
+**Agents over HTTP:** `GET $api/.well-known/x402` lists every agent endpoint (`/api/v1/vaults`, `/quote`, `/pol`,
+`/gpu/offers`, `POST /api/v1/tx/*` for unsigned transactions, and `POST /api/v1/gpu/rent`, which relays Texel's x402
+challenge). Quick check: `curl.exe -s "$api/.well-known/x402"`.
+
 **Remote MCP clients** connect to `$api/mcp` (Streamable HTTP, stateless, POST only) with the header
 `Authorization: Bearer <MCP_AUTH_TOKEN>`. Example client config:
 
@@ -317,6 +321,7 @@ Deploy the API first, so you know its URL when you configure the web app.
    | `NEXT_PUBLIC_API_URL` | Your Railway URL from A.3, no trailing slash. |
    | `NEXT_PUBLIC_RH_RPC_URL` | `https://rpc.mainnet.chain.robinhood.com` |
    | `NEXT_PUBLIC_CREDIT_VAULT` | Optional. Defaults to the mainnet vault. |
+   | `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` | Optional. A WalletConnect Cloud project id ([cloud.reown.com](https://cloud.reown.com)); add your site origin to the project's allowed domains. Unset hides the WalletConnect option; browser wallets and Coinbase Wallet still work. |
 
    Do **not** set `PAGES_BASE_PATH` on Vercel; it is only for the GitHub Pages sub-path build.
 3. **Deploy**, then note the production domain (e.g. `https://azhar.vercel.app`).

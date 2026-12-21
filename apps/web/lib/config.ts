@@ -1,5 +1,6 @@
 import { createConfig, http } from "wagmi";
-import { injected } from "wagmi/connectors";
+import { coinbaseWallet, injected, walletConnect } from "wagmi/connectors";
+import type { CreateConnectorFn } from "wagmi";
 import { isAddress, type Address } from "viem";
 import { ADDRESSES, robinhoodChain, setLatensApiBase, setTexelApiBase } from "@azhar/sdk";
 
@@ -31,9 +32,33 @@ export const API_URL = parseApiUrl(process.env.NEXT_PUBLIC_API_URL);
 setTexelApiBase(API_URL ? `${API_URL}/api/texel` : undefined);
 setLatensApiBase(API_URL ? `${API_URL}/api/latens` : undefined);
 
+/** WalletConnect Cloud project id (public). Unset: the WalletConnect option is hidden. */
+export const WALLETCONNECT_PROJECT_ID = process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID?.trim() || undefined;
+
+const SITE_URL = typeof window !== "undefined" ? window.location.origin : "https://azhar-chi.vercel.app";
+
+const connectors: CreateConnectorFn[] = [injected()];
+if (WALLETCONNECT_PROJECT_ID) {
+  connectors.push(
+    walletConnect({
+      projectId: WALLETCONNECT_PROJECT_ID,
+      showQrModal: true,
+      metadata: {
+        name: "AZHAR",
+        description: "The AMM for GPU compute on Robinhood Chain",
+        url: SITE_URL,
+        icons: ["https://azhar-chi.vercel.app/icon.svg"],
+      },
+    }),
+  );
+}
+connectors.push(coinbaseWallet({ appName: "AZHAR" }));
+
 export const wagmiConfig = createConfig({
   chains: [robinhoodChain],
-  connectors: [injected()],
+  // EIP-6963: every installed extension announces itself and gets its own entry in the wallet picker.
+  multiInjectedProviderDiscovery: true,
+  connectors,
   transports: { [robinhoodChain.id]: http(RPC_URL) },
   ssr: false,
 });

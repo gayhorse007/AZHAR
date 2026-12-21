@@ -28,6 +28,7 @@ import { PageHeader, SkuSelect, Stat, StatusLine } from "@/components/Shell";
 import { useSdkConfig, useSendUnsigned, useVaultStates } from "@/lib/hooks";
 import { API_URL } from "@/lib/config";
 import { credits, usd } from "@/lib/format";
+import { parseLatensOffers } from "@/lib/latens";
 
 function downloadText(name: string, text: string) {
   const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
@@ -53,6 +54,7 @@ export default function RedeemForGpu() {
   const [instanceId, setInstanceId] = useState<string | null>(null);
   const [instance, setInstance] = useState<TexelInstance | null>(null);
   const [latensModel, setLatensModel] = useState("");
+  const [latensOfferId, setLatensOfferId] = useState<string | undefined>(undefined);
   const [latensHours, setLatensHours] = useState(1);
 
   const { address } = useAccount();
@@ -76,7 +78,11 @@ export default function RedeemForGpu() {
     const first = texel.data?.find((g) => g.open);
     if (first && !texel.data?.some((g) => g.id === gpu)) setGpu(first.id);
   }, [texel.data, gpu]);
-  useEffect(() => setLatensModel(info.latensModels[0] ?? ""), [info]);
+  useEffect(() => {
+    setLatensModel(info.latensModels[0] ?? "");
+    setLatensOfferId(undefined);
+  }, [info]);
+  const latensOffers = useMemo(() => parseLatensOffers(latens.data), [latens.data]);
 
   const selected = texel.data?.find((g) => g.id === gpu);
   const estUsdg = useMemo(() => {
@@ -163,6 +169,7 @@ export default function RedeemForGpu() {
         wallet: address as Address,
         executor: { sendTx: send, waitForTx: async () => {} },
         request: {
+          ...(latensOfferId ? { offerId: latensOfferId } : {}),
           gpuModel: latensModel,
           gpuCount: 1,
           durationHours: latensHours,
@@ -286,47 +293,18 @@ export default function RedeemForGpu() {
                 {texel.data?.map((g) => {
                   const rate = texelX402RatePerHour(g.rateCreditsPerHour);
                   const cost = (rate * BigInt(minutes)) / 60n;
-                  const active = gpu === g.id;
                   return (
-                    <button
+                    <OfferRow
                       key={g.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      disabled={!g.open}
-                      onClick={() => setGpu(g.id)}
-                      className={`glass-sub grid grid-cols-[auto_1fr_auto_auto] items-center gap-3 text-left transition sm:gap-5 ${
-                        active
-                          ? "border-arctic/70 shadow-[0_0_0_1px_rgba(13,184,211,0.5),0_10px_28px_rgba(13,184,211,0.12)]"
-                          : "hover:bg-white/85"
-                      } disabled:cursor-not-allowed disabled:opacity-50`}
-                    >
-                      <span
-                        className={`grid size-4 place-items-center rounded-full border-2 ${active ? "border-arctic" : "border-ink/20"}`}
-                      >
-                        {active && <span className="size-1.5 rounded-full bg-arctic" />}
-                      </span>
-                      <span className="min-w-0">
-                        <span className="flex min-w-0 items-center gap-2">
-                          <span className="truncate text-sm font-semibold">{g.name}</span>
-                          <span className={`${g.open ? "pill-arctic" : "pill-neutral text-mute"} !px-2 !text-[10px]`}>
-                            {g.open && <span className="dot" />}
-                            {g.open ? "Available" : "Closed"}
-                          </span>
-                        </span>
-                        <span className="num block truncate font-mono text-[11px] text-mute">
-                          {g.id} · {g.vramGb} GB
-                        </span>
-                      </span>
-                      <span className="num text-right">
-                        <span className="block text-[11px] text-mute">Rate</span>
-                        <span className="block text-sm font-semibold whitespace-nowrap">${usd(rate, 2)}/h</span>
-                      </span>
-                      <span className="num text-right sm:min-w-24">
-                        <span className="block text-[11px] text-mute">{minutes} min</span>
-                        <span className="block text-sm font-bold whitespace-nowrap">${usd(cost, 2)}</span>
-                      </span>
-                    </button>
+                      active={gpu === g.id}
+                      available={g.open}
+                      onSelect={() => setGpu(g.id)}
+                      name={g.name}
+                      specs={`${g.id} · ${g.vramGb} GB`}
+                      rate={`$${usd(rate, 2)}/h`}
+                      costLabel={`${minutes} min`}
+                      cost={`$${usd(cost, 2)}`}
+                    />
                   );
                 })}
               </div>
@@ -342,15 +320,43 @@ export default function RedeemForGpu() {
                 <Callout>Could not load LATENS offers ({latens.error.message}).</Callout>
               ) : latens.isLoading ? (
                 <div className="skeleton h-32 rounded-xl" />
+              ) : latensOffers.length === 0 ? (
+                <div className="rounded-xl border border-ink/10 bg-white/60 px-4 py-6 text-center text-sm text-mute">
+                  No LATENS offers for {sku} right now. Try another credit or check back later.
+                </div>
               ) : (
-                <pre className="max-h-64 overflow-auto rounded-xl border border-ink/[0.07] bg-ink/[0.03] p-4 font-mono text-xs leading-relaxed text-ink/80">
-                  {JSON.stringify(latens.data, null, 2)}
-                </pre>
+                <div className="grid gap-2.5" role="radiogroup" aria-label="LATENS offer">
+                  {latensOffers.map((o) => (
+                    <OfferRow
+                      key={o.id}
+                      active={latensOfferId === o.id}
+                      available={o.available}
+                      onSelect={() => {
+                        setLatensOfferId(o.id);
+                        if (info.latensModels.includes(o.model)) setLatensModel(o.model);
+                      }}
+                      name={o.name}
+                      specs={[o.gpuCount > 1 ? `${o.gpuCount}×` : null, o.vramGb ? `${o.vramGb} GB` : null, o.source, o.region]
+                        .filter(Boolean)
+                        .join(" · ")}
+                      rate={`$${o.pricePerHourUsd.toFixed(2)}/h`}
+                      costLabel={`${latensHours} h`}
+                      cost={`$${(o.pricePerHourUsd * latensHours).toFixed(2)}`}
+                    />
+                  ))}
+                </div>
               )}
               <div className="grid gap-4 sm:grid-cols-2">
                 <label className="space-y-1.5">
                   <span className="label">Model</span>
-                  <select className="input" value={latensModel} onChange={(e) => setLatensModel(e.target.value)}>
+                  <select
+                    className="input"
+                    value={latensModel}
+                    onChange={(e) => {
+                      setLatensModel(e.target.value);
+                      setLatensOfferId(undefined);
+                    }}
+                  >
                     {info.latensModels.map((m) => (
                       <option key={m}>{m}</option>
                     ))}
@@ -423,7 +429,7 @@ export default function RedeemForGpu() {
           {noSupply && <ZeroSupplyNote />}
           <div className="grid gap-3 md:grid-cols-2">
             <StepButton n={1} done={!!redeemTx} disabled={!address || noSupply || !preview.data || shares === 0n} onClick={step1}>
-              Redeem {credits(shares)} {sku} to wallet
+              {noSupply ? "No credits to redeem" : `Redeem ${credits(shares)} ${sku} to wallet`}
             </StepButton>
             <StepButton
               n={2}
@@ -493,6 +499,59 @@ export default function RedeemForGpu() {
 }
 
 const EXPLORER_TX = "https://robinhoodchain.blockscout.com/tx/";
+
+/** One selectable vendor offer. Phones: name on its own line, specs and prices below; wider: four columns. */
+function OfferRow(props: {
+  active: boolean;
+  available: boolean;
+  onSelect: () => void;
+  name: string;
+  specs: string;
+  rate: string;
+  costLabel: string;
+  cost: string;
+}) {
+  const { active, available } = props;
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={active}
+      disabled={!available}
+      onClick={props.onSelect}
+      className={`glass-sub flex w-full items-start gap-3 text-left transition sm:items-center sm:gap-5 ${
+        active ? "border-arctic/70 shadow-[0_0_0_1px_rgba(13,184,211,0.5),0_10px_28px_rgba(13,184,211,0.12)]" : "hover:bg-white/85"
+      } disabled:cursor-not-allowed disabled:opacity-50`}
+    >
+      <span className={`mt-0.5 grid size-4 shrink-0 place-items-center rounded-full border-2 sm:mt-0 ${active ? "border-arctic" : "border-ink/20"}`}>
+        {active && <span className="size-1.5 rounded-full bg-arctic" />}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="text-sm font-semibold break-words text-ink">{props.name}</span>
+          <span className={`${available ? "pill-arctic" : "pill-neutral text-mute"} !px-2 !text-[10px]`}>
+            {available && <span className="dot" />}
+            {available ? "Available" : "Closed"}
+          </span>
+        </span>
+        <span className="mt-1 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+          <span className="num font-mono text-[11px] break-all text-mute">{props.specs}</span>
+          <span className="num text-xs whitespace-nowrap text-mute sm:hidden">
+            <span className="font-semibold text-ink">{props.rate}</span> · <span className="font-bold text-ink">{props.cost}</span> / {props.costLabel}
+          </span>
+        </span>
+      </span>
+      <span className="num hidden text-right sm:block">
+        <span className="block text-[11px] text-mute">Rate</span>
+        <span className="block text-sm font-semibold whitespace-nowrap">{props.rate}</span>
+      </span>
+      <span className="num hidden text-right sm:block sm:min-w-24">
+        <span className="block text-[11px] text-mute">{props.costLabel}</span>
+        <span className="block text-sm font-bold whitespace-nowrap">{props.cost}</span>
+      </span>
+    </button>
+  );
+}
 
 function ZeroSupplyNote() {
   return (
