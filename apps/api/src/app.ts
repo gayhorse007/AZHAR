@@ -29,7 +29,8 @@ export function createApp(config: ApiConfig, opts: AppOptions = {}): Server {
 
     if (url.pathname === "/health") {
       if (req.method !== "GET" && req.method !== "HEAD") throw new HttpError(405, "Method not allowed");
-      sendJson(res, 200, { ok: true });
+      // Origins are public by nature (any site can probe them); listing them makes CORS setup checkable.
+      sendJson(res, 200, { ok: true, corsOrigins: [...config.allowedOrigins] });
       return;
     }
     if (url.pathname === "/mcp") {

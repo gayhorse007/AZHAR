@@ -94,7 +94,7 @@ describe("http api", () => {
   it("GET /health", async () => {
     const r = await fetch(`${base}/health`);
     expect(r.status).toBe(200);
-    expect(await r.json()).toEqual({ ok: true });
+    expect(await r.json()).toEqual({ ok: true, corsOrigins: [WEB, "http://localhost:3000"] });
   });
 
   it("allows listed origins and exposes x402 headers", async () => {
