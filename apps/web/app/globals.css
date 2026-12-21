@@ -1,20 +1,112 @@
 @import "tailwindcss";
 
+/* Arctic Editorial Glass: light-first canvas, midnight slate ink, arctic cyan accents. */
 @theme {
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-sans: var(--font-manrope), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --color-canvas: #f7fafc;
+  --color-ink: #193546;
+  --color-mute: #5b7083;
+  --color-arctic: #0db8d3;
+  --color-cobalt: #1b7fdc;
+  --color-ocean: #065b98;
 }
 
-:root { color-scheme: light dark; }
+:root { color-scheme: light; }
 
 body {
-  @apply bg-neutral-50 text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100 antialiased;
+  @apply bg-canvas font-sans text-ink antialiased;
 }
 
-.num { font-variant-numeric: tabular-nums; }
+::selection { background: rgb(13 184 211 / 0.22); }
 
-.card { @apply rounded-lg border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-900; }
-.label { @apply text-xs uppercase tracking-wide text-neutral-500 dark:text-neutral-400; }
-.btn { @apply inline-flex items-center justify-center rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-700 disabled:cursor-not-allowed disabled:opacity-40 dark:bg-neutral-100 dark:text-neutral-900 dark:hover:bg-neutral-300; }
-.btn-secondary { @apply inline-flex items-center justify-center rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium hover:bg-neutral-100 disabled:opacity-40 dark:border-neutral-700 dark:hover:bg-neutral-800; }
-.input { @apply w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm tabular-nums dark:border-neutral-700 dark:bg-neutral-950; }
+.num { font-variant-numeric: tabular-nums; }
+@utility display { letter-spacing: -0.04em; }
+
+/* Frosted liquid-glass surfaces */
+.glass {
+  @apply rounded-2xl border border-white/90 bg-white/70 p-6 ring-1 ring-ink/[0.06] backdrop-blur-xl
+    shadow-[0_12px_40px_rgba(25,53,70,0.06),inset_0_1px_0_rgba(255,255,255,0.9)]
+    transition-shadow duration-300;
+}
+.glass-hover:hover { @apply shadow-[0_18px_50px_rgba(25,53,70,0.10),inset_0_1px_0_rgba(255,255,255,0.9)]; }
+.glass-sub {
+  @apply rounded-xl border border-white/90 bg-white/60 p-4 ring-1 ring-ink/[0.06] backdrop-blur-md;
+}
+
+/* Soft diffused ambient wash, placed behind card grids (parent needs `relative isolate`). */
+.glow {
+  @apply pointer-events-none absolute -z-10 blur-3xl;
+  inset: -6% 4%;
+  background:
+    radial-gradient(40% 45% at 30% 45%, rgb(13 184 211 / 0.18), transparent 70%),
+    radial-gradient(38% 42% at 70% 55%, rgb(27 127 220 / 0.15), transparent 70%),
+    radial-gradient(30% 35% at 50% 80%, rgb(6 91 152 / 0.12), transparent 70%);
+}
+
+/* Type */
+.label { @apply text-xs font-medium text-mute; }
+.eyebrow { @apply text-[11px] font-semibold tracking-[0.08em] text-mute uppercase; }
+.page-title { @apply display text-3xl font-bold text-ink sm:text-4xl; }
+.page-sub { @apply mt-2 max-w-2xl text-[15px] leading-relaxed text-mute; }
+
+/* Buttons */
+.btn {
+  @apply inline-flex items-center justify-center gap-2 rounded-full bg-ink px-5 py-2.5 text-sm font-semibold text-white
+    shadow-[0_6px_18px_rgba(25,53,70,0.18)] transition hover:bg-[#21465c] active:translate-y-px
+    disabled:cursor-not-allowed disabled:opacity-35 disabled:shadow-none;
+}
+.btn-outline {
+  @apply inline-flex items-center justify-center gap-2 rounded-full border border-ink/15 bg-white/70 px-5 py-2.5 text-sm
+    font-semibold text-ink backdrop-blur-md transition hover:border-ink/30 hover:bg-white active:translate-y-px
+    disabled:cursor-not-allowed disabled:opacity-40;
+}
+.btn-danger {
+  @apply inline-flex items-center justify-center gap-2 rounded-full border border-red-300 bg-white/70 px-5 py-2.5 text-sm
+    font-semibold text-red-700 transition hover:bg-red-50 disabled:opacity-40;
+}
+.btn-ghost { @apply rounded-full px-2.5 py-1 text-xs font-semibold text-ocean transition hover:bg-arctic/10; }
+
+/* Inputs */
+.input {
+  @apply w-full rounded-xl border border-ink/10 bg-white/80 px-3.5 py-2.5 text-sm text-ink tabular-nums outline-none
+    transition placeholder:text-mute/60 focus:border-arctic focus:ring-4 focus:ring-arctic/15;
+}
+select.input {
+  @apply cursor-pointer appearance-none pr-9;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%235B7083' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.9rem center;
+}
+
+/* Pills */
+@utility pill { @apply inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold whitespace-nowrap; }
+.pill-neutral { @apply pill bg-ink/[0.06] text-ink; }
+.pill-arctic { @apply pill bg-arctic/12 text-ocean; }
+.pill-amber { @apply pill bg-amber-100/80 text-amber-800 ring-1 ring-amber-200; }
+.pill-red { @apply pill bg-red-50 text-red-700 ring-1 ring-red-200; }
+.dot { @apply inline-block size-1.5 rounded-full bg-arctic; }
+
+/* Segmented toggle */
+.seg { @apply inline-flex rounded-full bg-ink/[0.06] p-1; }
+.seg-btn { @apply rounded-full px-4 py-1.5 text-sm font-semibold text-mute transition hover:text-ink; }
+.seg-btn[aria-pressed="true"] { @apply bg-ink text-white shadow-sm; }
+
+.code { @apply rounded-md bg-arctic/10 px-1.5 py-0.5 font-mono text-[0.85em] text-ocean; }
+.hairline { @apply border-ink/[0.08]; }
+
+@keyframes pulse-ring {
+  0% { box-shadow: 0 0 0 0 rgb(13 184 211 / 0.55); }
+  70% { box-shadow: 0 0 0 8px rgb(13 184 211 / 0); }
+  100% { box-shadow: 0 0 0 0 rgb(13 184 211 / 0); }
+}
+.dot-pulse { animation: pulse-ring 1.8s ease-out infinite; }
+
+@keyframes shimmer { 0% { background-position: -400px 0; } 100% { background-position: 400px 0; } }
+.skeleton {
+  @apply rounded-md;
+  background: linear-gradient(90deg, rgb(25 53 70 / 0.05) 25%, rgb(25 53 70 / 0.1) 37%, rgb(25 53 70 / 0.05) 63%);
+  background-size: 800px 100%;
+  animation: shimmer 1.4s linear infinite;
+}

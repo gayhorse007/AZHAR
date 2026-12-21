@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useAccount, useWalletClient } from "wagmi";
 import { parseUnits, type Address, type Hex } from "viem";
@@ -24,7 +24,7 @@ import {
   type TexelInstance,
   type X402Signer,
 } from "@azhar/sdk";
-import { SkuSelect, Stat } from "@/components/Shell";
+import { PageHeader, SkuSelect, Stat, StatusLine } from "@/components/Shell";
 import { useSdkConfig, useSendUnsigned, useVaultStates } from "@/lib/hooks";
 import { API_URL } from "@/lib/config";
 import { credits, usd } from "@/lib/format";
@@ -192,167 +192,349 @@ export default function RedeemForGpu() {
   const jupyter = instance && typeof instance.jupyter === "string" ? instance.jupyter : null;
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold">Redeem for GPU time</h1>
-        <p className="text-sm text-neutral-500">
-          Step 1 redeems credits and pays USDG to <b>your</b> wallet. Step 2 is your wallet paying the vendor directly.
-          The protocol never rents or resells GPUs.
-        </p>
-      </div>
+    <div>
+      <PageHeader title="Redeem for live GPU">
+        Step 1 redeems credits and pays USDG to <b className="text-ink">your</b> wallet. Step 2 is your wallet paying the
+        vendor directly. The protocol never rents or resells GPUs.
+      </PageHeader>
 
-      <div className="card grid gap-4 md:grid-cols-3">
-        <label className="space-y-1">
-          <span className="label">Credit</span>
-          <SkuSelect value={sku} onChange={(v) => setSku(v as SkuSymbol)} />
-        </label>
-        <label className="space-y-1">
-          <span className="label">Vendor</span>
-          <select className="input" value={vendor} onChange={(e) => setVendor(e.target.value as "texel" | "latens")}>
-            <option value="texel">Texel (primary, x402)</option>
-            <option value="latens">LATENS (backup)</option>
-          </select>
-        </label>
-        <Stat label="Backing / credit" value={state ? `$${usd(state.backingPerCredit, 4)}` : "—"} />
-      </div>
+      <div className="relative isolate space-y-6">
+        <div className="glow" />
 
-      {vendor === "texel" ? (
-        <div className="card space-y-3">
-          <div className="label">Texel GPUs for {sku}</div>
-          {texel.error && (API_URL ? (
-            <div className="text-sm text-red-600">
-              Could not reach Texel through the API at <code>{API_URL}</code> ({texel.error.message}). Check that the API is
-              running and lists this site in <code>CORS_ALLOWED_ORIGINS</code>. Step 1 still works here.
+        <div className="glass space-y-7">
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div className="flex flex-wrap items-end gap-4">
+              <label className="w-52 space-y-1.5">
+                <span className="label">Credit</span>
+                <SkuSelect value={sku} onChange={(v) => setSku(v as SkuSymbol)} />
+              </label>
+              <div className="space-y-1.5">
+                <span className="label block">Vendor</span>
+                <div className="seg" role="group" aria-label="Vendor">
+                  <button className="seg-btn" aria-pressed={vendor === "texel"} onClick={() => setVendor("texel")}>
+                    Texel · x402
+                  </button>
+                  <button className="seg-btn" aria-pressed={vendor === "latens"} onClick={() => setVendor("latens")}>
+                    LATENS
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div className="text-right">
+              <div className="label">Backing / credit</div>
+              <div className="num display text-2xl font-bold">{state ? `$${usd(state.backingPerCredit, 4)}` : "—"}</div>
+            </div>
+          </div>
+
+          {vendor === "texel" ? (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-end justify-between gap-4">
+                <div>
+                  <h2 className="text-lg font-bold tracking-tight">Texel GPUs for {sku}</h2>
+                  <p className="text-xs text-mute">x402 rentals pay the listed rate less 30%. The live 402 quote is authoritative.</p>
+                </div>
+                <label className="flex items-center gap-2">
+                  <span className="label">Duration</span>
+                  <input
+                    className="input num w-24 py-1.5"
+                    type="number"
+                    min={10}
+                    max={1440}
+                    value={minutes}
+                    onChange={(e) => setMinutes(Math.min(1440, Math.max(10, Number(e.target.value))))}
+                  />
+                  <span className="text-xs text-mute">minutes (10–1440)</span>
+                </label>
+              </div>
+
+              {texel.error &&
+                (API_URL ? (
+                  <Callout>
+                    Could not reach Texel through the API at <code className="code">{API_URL}</code> ({texel.error.message}).
+                    Check that the API is running and lists this site in <code className="code">CORS_ALLOWED_ORIGINS</code>.
+                    Step 1 still works here.
+                  </Callout>
+                ) : (
+                  <Callout>
+                    Could not reach Texel from this page ({texel.error.message}). Texel&apos;s API does not send CORS
+                    headers, so browsers block direct calls. Step 1 still works here; complete step 2 with the SDK (
+                    <code className="code">redeemForTexel</code>) or the MCP server (<code className="code">launch_texel_gpu</code>),
+                    which run outside the browser, or set <code className="code">NEXT_PUBLIC_API_URL</code> to an AZHAR API
+                    deployment.
+                  </Callout>
+                ))}
+
+              {texel.isLoading && (
+                <div className="space-y-2">
+                  {[0, 1, 2].map((i) => (
+                    <div key={i} className="skeleton h-16 rounded-xl" />
+                  ))}
+                </div>
+              )}
+
+              <div className="grid gap-2.5" role="radiogroup" aria-label="Texel GPU">
+                {texel.data?.map((g) => {
+                  const rate = texelX402RatePerHour(g.rateCreditsPerHour);
+                  const cost = (rate * BigInt(minutes)) / 60n;
+                  const active = gpu === g.id;
+                  return (
+                    <button
+                      key={g.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      disabled={!g.open}
+                      onClick={() => setGpu(g.id)}
+                      className={`glass-sub grid grid-cols-[auto_1fr_auto] items-center gap-4 text-left transition sm:grid-cols-[auto_1fr_auto_auto_auto] ${
+                        active
+                          ? "border-arctic/70 shadow-[0_0_0_1px_rgba(13,184,211,0.5),0_10px_28px_rgba(13,184,211,0.12)]"
+                          : "hover:bg-white/85"
+                      } disabled:cursor-not-allowed disabled:opacity-50`}
+                    >
+                      <span
+                        className={`grid size-4 place-items-center rounded-full border-2 ${active ? "border-arctic" : "border-ink/20"}`}
+                      >
+                        {active && <span className="size-1.5 rounded-full bg-arctic" />}
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm font-semibold">{g.name}</span>
+                        <span className="num block truncate font-mono text-[11px] text-mute">
+                          {g.id} · {g.vramGb} GB
+                        </span>
+                      </span>
+                      <span className={g.open ? "pill-arctic" : "pill-neutral text-mute"}>
+                        {g.open && <span className="dot" />}
+                        {g.open ? "Available" : "Closed"}
+                      </span>
+                      <span className="num hidden text-right sm:block">
+                        <span className="block text-sm font-semibold">${usd(rate, 4)}/h</span>
+                        <span className="block text-[11px] text-mute line-through">${g.rateCreditsPerHour.toFixed(3)}</span>
+                      </span>
+                      <span className="num col-span-3 text-right sm:col-span-1 sm:min-w-28">
+                        <span className="block text-[11px] text-mute">{minutes} min</span>
+                        <span className="block text-sm font-bold">${usd(cost, 4)}</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="num text-sm text-mute">
+                Estimated cost <span className="font-semibold text-ink">${usd(estUsdg, 4)} USDG</span> (the live 402 quote is
+                authoritative)
+              </div>
             </div>
           ) : (
-            <div className="text-sm text-red-600">
-              Could not reach Texel from this page ({texel.error.message}). Texel's API does not send CORS headers, so
-              browsers block direct calls. Step 1 still works here; complete step 2 with the SDK (<code>redeemForTexel</code>)
-              or the MCP server (<code>launch_texel_gpu</code>), which run outside the browser, or set
-              <code>NEXT_PUBLIC_API_URL</code> to an AZHAR API deployment.
+            <div className="space-y-4">
+              <h2 className="text-lg font-bold tracking-tight">LATENS offers for {sku}</h2>
+              {latens.error && <Callout>{latens.error.message}</Callout>}
+              <pre className="max-h-64 overflow-auto rounded-xl border border-ink/[0.07] bg-ink/[0.03] p-4 font-mono text-xs leading-relaxed text-ink/80">
+                {latens.data ? JSON.stringify(latens.data, null, 2) : "Loading…"}
+              </pre>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className="space-y-1.5">
+                  <span className="label">Model</span>
+                  <select className="input" value={latensModel} onChange={(e) => setLatensModel(e.target.value)}>
+                    {info.latensModels.map((m) => (
+                      <option key={m}>{m}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="space-y-1.5">
+                  <span className="label">Duration (hours)</span>
+                  <input className="input num" type="number" min={1} value={latensHours} onChange={(e) => setLatensHours(Number(e.target.value))} />
+                </label>
+              </div>
             </div>
-          ))}
-          <table className="w-full text-sm num">
-            <thead className="text-left text-neutral-500">
-              <tr><th></th><th>SKU</th><th>Name</th><th>VRAM</th><th>Listed $/h</th><th>x402 $/h (−30%)</th><th>Status</th></tr>
-            </thead>
-            <tbody>
-              {texel.data?.map((g) => (
-                <tr key={g.id} className="border-t border-neutral-200 dark:border-neutral-800">
-                  <td><input type="radio" name="gpu" checked={gpu === g.id} disabled={!g.open} onChange={() => setGpu(g.id)} /></td>
-                  <td>{g.id}</td><td>{g.name}</td><td>{g.vramGb} GB</td>
-                  <td>{g.rateCreditsPerHour.toFixed(3)}</td>
-                  <td>{usd(texelX402RatePerHour(g.rateCreditsPerHour), 4)}</td>
-                  <td>{g.open ? "open" : "closed"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <label className="block space-y-1">
-            <span className="label">Duration (minutes, 10–1440)</span>
-            <input className="input" type="number" min={10} max={1440} value={minutes} onChange={(e) => setMinutes(Math.min(1440, Math.max(10, Number(e.target.value))))} />
-          </label>
-          <div className="text-sm num">Estimated cost: ${usd(estUsdg, 4)} USDG (the live 402 quote is authoritative)</div>
-        </div>
-      ) : (
-        <div className="card space-y-3">
-          <div className="label">LATENS offers for {sku}</div>
-          {latens.error && <div className="text-sm text-red-600">{latens.error.message}</div>}
-          <pre className="max-h-64 overflow-auto rounded bg-neutral-100 p-3 text-xs dark:bg-neutral-950">
-            {latens.data ? JSON.stringify(latens.data, null, 2) : "Loading…"}
-          </pre>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label className="space-y-1">
-              <span className="label">Model</span>
-              <select className="input" value={latensModel} onChange={(e) => setLatensModel(e.target.value)}>
-                {info.latensModels.map((m) => <option key={m}>{m}</option>)}
-              </select>
+          )}
+
+          <div className="space-y-3 border-t border-ink/[0.08] pt-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span className="label">SSH public key</span>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  className="btn-outline !py-1.5 text-xs"
+                  onClick={() => {
+                    const k = generateSshKeypair();
+                    setSshKey(k.publicKey);
+                    setPrivateKey(k.privateKey);
+                  }}
+                >
+                  Generate SSH keypair
+                </button>
+                {privateKey && (
+                  <button
+                    className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3.5 py-1.5 text-xs font-semibold text-amber-900 ring-1 ring-amber-300 transition hover:bg-amber-200"
+                    onClick={() => downloadText("id_ed25519", privateKey)}
+                  >
+                    ↓ Download private key
+                  </button>
+                )}
+              </div>
+            </div>
+            <textarea
+              className="input h-20 resize-none font-mono text-xs"
+              placeholder="ssh-ed25519 AAAA…"
+              value={sshKey}
+              onChange={(e) => setSshKey(e.target.value)}
+            />
+            {privateKey && (
+              <p className="text-xs text-amber-800">
+                The private key was generated in this tab and is never sent anywhere. Download it now: it is lost when you
+                leave the page.
+              </p>
+            )}
+          </div>
+
+          <div className="grid gap-5 border-t border-ink/[0.08] pt-6 sm:grid-cols-3">
+            <label className="space-y-1.5">
+              <span className="label">Credits to redeem</span>
+              <input className="input num" value={creditsIn} onChange={(e) => setCreditsIn(e.target.value)} />
             </label>
-            <label className="space-y-1">
-              <span className="label">Duration (hours)</span>
-              <input className="input" type="number" min={1} value={latensHours} onChange={(e) => setLatensHours(Number(e.target.value))} />
+            <div className="glass-sub !py-3">
+              <Stat
+                label="USDG to your wallet"
+                value={preview.data ? `$${usd(preview.data.vault.usdgOut, 4)}` : "—"}
+                sub={preview.data ? `fee $${usd(preview.data.vault.fee, 4)}` : undefined}
+              />
+            </div>
+            <label className="space-y-1.5">
+              <span className="label">Max vendor payment (USDG)</span>
+              <input className="input num" value={capUsdg} onChange={(e) => setCapUsdg(e.target.value)} />
             </label>
           </div>
-        </div>
-      )}
 
-      <div className="card space-y-3">
-        <div className="label">SSH public key</div>
-        <textarea className="input h-20 font-mono" placeholder="ssh-ed25519 AAAA…" value={sshKey} onChange={(e) => setSshKey(e.target.value)} />
-        <div className="flex gap-2">
-          <button
-            className="btn-secondary"
-            onClick={() => {
-              const k = generateSshKeypair();
-              setSshKey(k.publicKey);
-              setPrivateKey(k.privateKey);
-            }}
-          >
-            Generate in browser
-          </button>
-          {privateKey && (
-            <button className="btn-secondary" onClick={() => downloadText("id_ed25519", privateKey)}>
-              Download private key
-            </button>
-          )}
+          <div className="grid gap-3 md:grid-cols-2">
+            <StepButton n={1} done={!!redeemTx} disabled={!address || !preview.data || shares === 0n} onClick={step1}>
+              Redeem {credits(shares)} {sku} to wallet
+            </StepButton>
+            <StepButton
+              n={2}
+              disabled={!address || !sshKey || !capUsdg || (vendor === "texel" ? !gpu || !signer : !latensModel)}
+              onClick={vendor === "texel" ? step2Texel : step2Latens}
+            >
+              Pay {vendor === "texel" ? "Texel via x402" : "LATENS quote"} from wallet
+            </StepButton>
+          </div>
+          <div className="flex flex-col items-start gap-2">
+            {redeemTx && (
+              <a
+                className="num inline-flex max-w-full items-center gap-1.5 truncate font-mono text-xs text-ocean hover:text-cobalt"
+                href={`${EXPLORER_TX}${redeemTx}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Redeem tx {redeemTx.slice(0, 10)}…{redeemTx.slice(-8)} ↗
+              </a>
+            )}
+            <StatusLine status={status} />
+          </div>
         </div>
-        {privateKey && (
-          <p className="text-xs text-amber-700 dark:text-amber-300">
-            The private key was generated in this tab and is never sent anywhere. Download it now: it is lost when you leave the page.
-          </p>
+
+        {instance && (
+          <div className="glass space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-lg font-bold tracking-tight">Active instance</h2>
+              <span className="pill-arctic">
+                <span className="dot dot-pulse" />
+                {String(instance.status ?? "Provisioning")}
+              </span>
+            </div>
+            <div className="grid gap-5 sm:grid-cols-[180px_1fr]">
+              <Stat
+                label="Paid time left"
+                value={instance.creditsLastSeconds !== undefined ? `${Math.floor(instance.creditsLastSeconds / 60)} min` : "—"}
+              />
+              <div className="min-w-0">
+                <div className="label">SSH</div>
+                {sshCmd ? <CopyPill text={sshCmd} /> : <div className="mt-1 text-sm text-mute">waiting…</div>}
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {jupyter && (
+                <a className="btn" href={jupyter} target="_blank" rel="noreferrer">
+                  Open Jupyter ↗
+                </a>
+              )}
+              {instanceId && (
+                <button
+                  className="btn-danger"
+                  onClick={async () => {
+                    const r = await terminateTexelInstance(instanceId);
+                    setStatus(`Terminate: HTTP ${r.status}. Unused prepaid minutes return to your wallet's Texel credits.`);
+                  }}
+                >
+                  Terminate
+                </button>
+              )}
+            </div>
+          </div>
         )}
       </div>
-
-      <div className="card space-y-4">
-        <div className="grid gap-4 sm:grid-cols-3">
-          <label className="space-y-1">
-            <span className="label">Credits to redeem</span>
-            <input className="input" value={creditsIn} onChange={(e) => setCreditsIn(e.target.value)} />
-          </label>
-          <Stat label="USDG to your wallet" value={preview.data ? `$${usd(preview.data.vault.usdgOut, 4)}` : "—"} sub={preview.data ? `fee $${usd(preview.data.vault.fee, 4)}` : undefined} />
-          <label className="space-y-1">
-            <span className="label">Max vendor payment (USDG)</span>
-            <input className="input" value={capUsdg} onChange={(e) => setCapUsdg(e.target.value)} />
-          </label>
-        </div>
-        <div className="flex flex-wrap gap-3">
-          <button className="btn" disabled={!address || !preview.data || shares === 0n} onClick={step1}>
-            Step 1 · Redeem {credits(shares)} {sku} to wallet
-          </button>
-          <button
-            className="btn"
-            disabled={!address || !sshKey || !capUsdg || (vendor === "texel" ? !gpu || !signer : !latensModel)}
-            onClick={vendor === "texel" ? step2Texel : step2Latens}
-          >
-            Step 2 · Pay {vendor === "texel" ? "Texel via x402" : "LATENS quote"} from wallet
-          </button>
-        </div>
-        {redeemTx && <div className="text-xs num text-neutral-500">Redeem tx {redeemTx}</div>}
-        {status && <div className="text-sm">{status}</div>}
-      </div>
-
-      {instance && (
-        <div className="card space-y-3">
-          <div className="label">Instance</div>
-          <div className="grid gap-4 sm:grid-cols-3">
-            <Stat label="Status" value={String(instance.status ?? "—")} />
-            <Stat label="Paid time left" value={instance.creditsLastSeconds !== undefined ? `${Math.floor(instance.creditsLastSeconds / 60)} min` : "—"} />
-            <Stat label="SSH" value={sshCmd ? <code className="text-xs">{sshCmd}</code> : "waiting…"} />
-          </div>
-          {jupyter && <a className="text-sm underline" href={jupyter} target="_blank" rel="noreferrer">Open Jupyter</a>}
-          {instanceId && (
-            <button
-              className="btn-secondary"
-              onClick={async () => {
-                const r = await terminateTexelInstance(instanceId);
-                setStatus(`Terminate: HTTP ${r.status}. Unused prepaid minutes return to your wallet's Texel credits.`);
-              }}
-            >
-              Terminate
-            </button>
-          )}
-        </div>
-      )}
     </div>
+  );
+}
+
+const EXPLORER_TX = "https://robinhoodchain.blockscout.com/tx/";
+
+function Callout({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex gap-3 rounded-xl border border-red-200/80 bg-red-50/70 px-4 py-3 text-sm leading-relaxed text-red-900">
+      <span className="mt-2 size-1.5 shrink-0 rounded-full bg-red-500" />
+      <div className="min-w-0">{children}</div>
+    </div>
+  );
+}
+
+function StepButton({
+  n,
+  done,
+  disabled,
+  onClick,
+  children,
+}: {
+  n: number;
+  done?: boolean;
+  disabled: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      className="group flex w-full items-center gap-3 rounded-2xl bg-ink px-4 py-3.5 text-left text-white shadow-[0_8px_24px_rgba(25,53,70,0.18)] transition hover:bg-[#21465c] disabled:cursor-not-allowed disabled:opacity-35 disabled:shadow-none"
+      disabled={disabled}
+      onClick={onClick}
+    >
+      <span
+        className={`grid size-7 shrink-0 place-items-center rounded-full text-xs font-bold ${
+          done ? "bg-arctic text-ink" : "bg-white/15 text-white"
+        }`}
+      >
+        {done ? "✓" : n}
+      </span>
+      <span className="min-w-0">
+        <span className="block text-[11px] font-semibold text-white/60">Step {n}</span>
+        <span className="num block truncate text-sm font-semibold">{children}</span>
+      </span>
+    </button>
+  );
+}
+
+function CopyPill({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      className="mt-1 flex w-full items-center gap-3 rounded-full border border-ink/10 bg-ink/[0.04] py-1.5 pr-1.5 pl-4 text-left transition hover:bg-ink/[0.07]"
+      onClick={async () => {
+        await navigator.clipboard.writeText(text);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1500);
+      }}
+    >
+      <code className="min-w-0 flex-1 truncate font-mono text-xs text-ink">{text}</code>
+      <span className="shrink-0 rounded-full bg-white px-3 py-1 text-[11px] font-semibold text-ocean ring-1 ring-ink/[0.08]">
+        {copied ? "Copied" : "Copy"}
+      </span>
+    </button>
   );
 }

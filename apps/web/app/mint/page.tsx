@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useAccount, useReadContract } from "wagmi";
-import { parseUnits } from "viem";
+import { formatUnits, parseUnits } from "viem";
 import {
   ADDRESSES,
   buildApproveCredit,
@@ -21,7 +21,7 @@ import {
   type RedeemQuote,
   type SkuSymbol,
 } from "@azhar/sdk";
-import { SkuSelect, Stat } from "@/components/Shell";
+import { PageHeader, SkuSelect, StatusLine } from "@/components/Shell";
 import { VAULT } from "@/lib/config";
 import { useSdkConfig, useSendUnsigned } from "@/lib/hooks";
 import { credits, usd } from "@/lib/format";
@@ -111,63 +111,178 @@ export default function MintRedeem() {
     }
   }
 
+  const balance = mode === "mint" ? usdgBal.data : creditBal.data;
+  const inDecimals = mode === "mint" ? 6 : 18;
+  const presets = [25, 50, 100];
+
   return (
-    <div className="grid gap-6 md:grid-cols-[1fr_320px]">
-      <div className="card space-y-5">
-        <div className="flex gap-2">
-          {(["mint", "redeem"] as const).map((m) => (
-            <button key={m} className={mode === m ? "btn" : "btn-secondary"} onClick={() => setMode(m)}>
-              {m === "mint" ? "Mint with USDG" : "Redeem for USDG"}
-            </button>
-          ))}
-        </div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <label className="space-y-1">
-            <span className="label">Credit</span>
-            <SkuSelect value={sku} onChange={(v) => setSku(v as SkuSymbol)} />
-          </label>
-          <label className="space-y-1">
-            <span className="label">{mode === "mint" ? "USDG in" : `${sku} in`}</span>
-            <input className="input" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
-          </label>
-          <label className="space-y-1">
-            <span className="label">Slippage (bps)</span>
-            <input className="input" type="number" min={0} max={1000} value={slippageBps} onChange={(e) => setSlippageBps(Number(e.target.value))} />
-          </label>
+    <div>
+      <PageHeader title="Trade compute credits">
+        Mint or redeem at the vault&apos;s reserve ratio, or swap on Uniswap v3. The route hint compares both for your
+        amount.
+      </PageHeader>
+
+      <div className="relative isolate grid items-start gap-6 lg:grid-cols-[1fr_340px]">
+        <div className="glow" />
+        <div className="glass space-y-6">
+          <div className="seg" role="group" aria-label="Trade direction">
+            {(["mint", "redeem"] as const).map((m) => (
+              <button key={m} className="seg-btn" aria-pressed={mode === m} onClick={() => setMode(m)}>
+                {m === "mint" ? "Mint with USDG" : "Redeem for USDG"}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid gap-5 sm:grid-cols-[200px_1fr]">
+            <label className="space-y-1.5">
+              <span className="label">Credit</span>
+              <SkuSelect value={sku} onChange={(v) => setSku(v as SkuSymbol)} />
+            </label>
+            <label className="space-y-1.5">
+              <span className="flex items-center justify-between">
+                <span className="label">{mode === "mint" ? "USDG in" : `${sku} in`}</span>
+                <span className="num text-xs text-mute">
+                  Balance {balance === undefined ? "—" : mode === "mint" ? `$${usd(balance)}` : credits(balance)}
+                </span>
+              </span>
+              <span className="relative block">
+                <input
+                  className="input num py-3 pr-16 text-2xl font-semibold"
+                  inputMode="decimal"
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="btn-ghost absolute top-1/2 right-2.5 -translate-y-1/2 disabled:opacity-40"
+                  disabled={balance === undefined}
+                  onClick={() => balance !== undefined && setAmount(formatUnits(balance, inDecimals))}
+                >
+                  Max
+                </button>
+              </span>
+            </label>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="label mr-1">Slippage</span>
+            {presets.map((p) => (
+              <button
+                key={p}
+                type="button"
+                aria-pressed={slippageBps === p}
+                className={`num rounded-full px-3 py-1 text-xs font-semibold transition ${
+                  slippageBps === p ? "bg-ink text-white" : "bg-ink/[0.06] text-mute hover:text-ink"
+                }`}
+                onClick={() => setSlippageBps(p)}
+              >
+                {p} bps
+              </button>
+            ))}
+            <label className="flex items-center gap-1.5">
+              <input
+                className="input num w-20 rounded-full py-1 text-xs"
+                type="number"
+                min={0}
+                max={1000}
+                aria-label="Custom slippage in bps"
+                value={slippageBps}
+                onChange={(e) => setSlippageBps(Number(e.target.value))}
+              />
+              <span className="text-xs text-mute">bps</span>
+            </label>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <RouteCard
+              title="Vault"
+              best={q?.best === "vault"}
+              out={fmtOut(vaultOut)}
+              detail={`Fee ${q ? `$${usd(q.vault.fee, 4)}` : "—"} · min ${vaultOut !== undefined ? fmtOut(withSlippage(vaultOut, slippageBps)) : "—"}`}
+            >
+              <button className="btn w-full" disabled={!address || !q || !vaultOut} onClick={() => run("vault")}>
+                {mode === "mint" ? "Mint at vault" : "Redeem at vault"}
+              </button>
+            </RouteCard>
+            <RouteCard
+              title="Uniswap v3"
+              best={q?.best === "uniswap"}
+              out={q?.uniswap ? fmtOut(uniOut) : "No pool or liquidity"}
+              muted={!q?.uniswap}
+              detail={
+                q?.uniswap
+                  ? `Pool fee ${(q.uniswap.fee / 10_000).toFixed(2)}% · min ${uniOut !== undefined ? fmtOut(withSlippage(uniOut, slippageBps)) : "—"}`
+                  : "—"
+              }
+            >
+              <button
+                className={`${q?.best === "uniswap" ? "btn" : "btn-outline"} w-full`}
+                disabled={!address || q?.best !== "uniswap"}
+                onClick={() => run("uniswap")}
+              >
+                Swap via SwapRouter02
+              </button>
+            </RouteCard>
+          </div>
+
+          <div className="flex flex-col items-start gap-2">
+            <StatusLine status={status} />
+            {quote.error && <StatusLine status={`Failed: ${String(quote.error.message).split("\n")[0]}`} />}
+          </div>
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div className="rounded-md border border-neutral-200 p-4 dark:border-neutral-800">
-            <div className="label mb-2">Vault {q?.best === "vault" && "· best"}</div>
-            <div className="num text-lg">{fmtOut(vaultOut)}</div>
-            <div className="num text-xs text-neutral-500">
-              Fee {q ? `$${usd(q.vault.fee, 4)}` : "—"} · min {vaultOut !== undefined ? fmtOut(withSlippage(vaultOut, slippageBps)) : "—"}
-            </div>
-            <button className="btn mt-3 w-full" disabled={!address || !q || !vaultOut} onClick={() => run("vault")}>
-              {mode === "mint" ? "Mint at vault" : "Redeem at vault"}
-            </button>
+        <aside className="glass space-y-6">
+          <div>
+            <div className="label">Your USDG</div>
+            <div className="num display mt-1 text-3xl font-bold">{usdgBal.data !== undefined ? `$${usd(usdgBal.data)}` : "—"}</div>
           </div>
-          <div className="rounded-md border border-neutral-200 p-4 dark:border-neutral-800">
-            <div className="label mb-2">Uniswap v3 {q?.best === "uniswap" && "· best"}</div>
-            <div className="num text-lg">{q?.uniswap ? fmtOut(uniOut) : "No pool or liquidity"}</div>
-            <div className="num text-xs text-neutral-500">{q?.uniswap ? `Pool fee ${(q.uniswap.fee / 10_000).toFixed(2)}%` : "—"}</div>
-            <button className="btn-secondary mt-3 w-full" disabled={!address || q?.best !== "uniswap"} onClick={() => run("uniswap")}>
-              Swap via SwapRouter02
-            </button>
+          <div className="border-t border-ink/[0.08] pt-5">
+            <div className="label">Your {sku}</div>
+            <div className="num display mt-1 text-3xl font-bold">{credits(creditBal.data)}</div>
           </div>
-        </div>
-        {status && <div className="text-sm">{status}</div>}
-        {quote.error && <div className="text-sm text-red-600">{String(quote.error.message).split("\n")[0]}</div>}
+          <p className="border-t border-ink/[0.08] pt-5 text-xs leading-relaxed text-mute">
+            Vault mints and redemptions price credits at the SKU&apos;s reserve ratio. Uniswap prices are set by
+            traders; the route hint compares both for your amount. Redemptions are never paused.
+          </p>
+        </aside>
       </div>
+    </div>
+  );
+}
 
-      <div className="card space-y-4">
-        <Stat label="Your USDG" value={usdgBal.data !== undefined ? `$${usd(usdgBal.data)}` : "—"} />
-        <Stat label={`Your ${sku}`} value={credits(creditBal.data)} />
-        <p className="text-xs text-neutral-500">
-          Vault mints and redemptions price credits at the SKU&apos;s reserve ratio. Uniswap prices are set by traders;
-          the route hint compares both for your amount. Redemptions are never paused.
-        </p>
+function RouteCard({
+  title,
+  best,
+  out,
+  detail,
+  muted,
+  children,
+}: {
+  title: string;
+  best: boolean;
+  out: string;
+  detail: string;
+  muted?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      className={`glass-sub flex flex-col gap-3 transition ${
+        best ? "border-arctic/70 shadow-[0_0_0_1px_rgba(13,184,211,0.5),0_12px_32px_rgba(13,184,211,0.12)]" : ""
+      }`}
+    >
+      <div className="flex items-center justify-between">
+        <span className="text-sm font-semibold">{title}</span>
+        {best && (
+          <span className="pill-arctic">
+            <span className="dot" />
+            Best route
+          </span>
+        )}
       </div>
+      <div className={`num display truncate font-bold ${muted ? "text-base text-mute" : "text-2xl"}`}>{out}</div>
+      <div className="num text-xs text-mute">{detail}</div>
+      <div className="mt-auto pt-1">{children}</div>
     </div>
   );
 }
