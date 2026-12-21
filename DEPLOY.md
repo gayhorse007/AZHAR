@@ -296,10 +296,18 @@ Deploy the API first, so you know its URL when you configure the web app.
 ### B. Vercel: the web app
 
 1. **Import the repo.** In Vercel, choose **Add New → Project** and import the AZHAR repo.
-   - **Root Directory:** leave it as the repo root (`./`). `vercel.json` there sets everything else:
-     install `pnpm install --frozen-lockfile`, build `pnpm --filter @azhar/sdk build && pnpm --filter @azhar/web build`,
-     output `apps/web/out`, framework preset none (a static export).
-   - **Node.js version** (Settings → General): 22.x.
+   - **Root Directory:** either works, because Vercel reads the `vercel.json` inside the Root Directory:
+     - repo root (`./`): uses `/vercel.json`, output `apps/web/out`;
+     - `apps/web`: uses `apps/web/vercel.json`, output `out`. Keep **Include files outside the root directory in
+       the Build Step** enabled (the default), since the build needs `packages/sdk`.
+   - Both files set install `pnpm install --frozen-lockfile`, build the SDK then the site, and framework preset none
+     (a static export).
+   - **Framework Preset:** Other. Clear any **Build Command**, **Output Directory** or **Install Command** override
+     in Settings → Build and Deployment, so the `vercel.json` values apply.
+   - **Node.js version** (Settings → Build and Deployment): 22.x.
+
+   If a build fails with `No Output Directory named "out" found`, the Root Directory and the output folder do not
+   match: check the Root Directory setting and remove any Output Directory override.
 2. **Environment variables** (Production, and Preview if you use previews). All are public and baked into the build;
    see `apps/web/.env.example`:
 
