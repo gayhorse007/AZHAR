@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { createApp } from "../src/app.js";
-import type { AgentDeps } from "../src/agent.js";
+import { publicOrigin, type AgentDeps } from "../src/agent.js";
 import { decodeFunctionData } from "viem";
 import { ADDRESSES, SKUS, creditVaultAbi, type VaultState } from "@azhar/sdk";
 import { ConfigError, loadConfig, parseOrigins } from "../src/config.js";
@@ -333,6 +333,45 @@ describe("agent api", () => {
     await stop(emptyServer);
   });
 
+  it("serves llms.txt as plain text", async () => {
+    const r = await fetch(`${base}/llms.txt`, { headers: { origin: WEB } });
+    expect(r.status).toBe(200);
+    expect(r.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+    expect(r.headers.get("access-control-allow-origin")).toBe(WEB);
+    const text = await r.text();
+    expect(text.startsWith("# AZHAR\n")).toBe(true);
+    expect(text).toContain("https://azharapi-production.up.railway.app/.well-known/x402");
+    expect(text).toContain(ADDRESSES.creditVault!);
+    expect((await fetch(`${base}/llms.txt`, { method: "POST" })).status).toBe(405);
+    expect(logs.some((l) => l.includes("/llms.txt 200"))).toBe(true);
+  });
+
+  it("builds the manifest mcp url from x-forwarded-proto and Host", async () => {
+    const host = new URL(base).host;
+    const https = (await (await fetch(`${base}/.well-known/x402`, { headers: { "x-forwarded-proto": "https" } })).json()) as Record<string, any>;
+    expect(https.mcp.url).toBe(`https://${host}/mcp`);
+    const junk = (await (await fetch(`${base}/.well-known/x402`, { headers: { "x-forwarded-proto": "javascript" } })).json()) as Record<string, any>;
+    expect(junk.mcp.url).toBe(`http://${host}/mcp`);
+    expect(publicOrigin({ headers: { host: "evil.com/<script>" } })).toBeNull();
+    expect(publicOrigin({ headers: { host: "azharapi-production.up.railway.app", "x-forwarded-proto": "https, http" } })).toBe(
+      "https://azharapi-production.up.railway.app",
+    );
+    expect(publicOrigin({ headers: {} })).toBeNull();
+  });
+
+  it("notes bearer auth in the manifest without exposing the token", async () => {
+    const token = "t".repeat(32);
+    const { server: s, base: b } = await start({ MCP_AUTH_TOKEN: token }, [], [], stubDeps(vaultState()));
+    try {
+      const text = await (await fetch(`${b}/.well-known/x402`)).text();
+      expect(text).not.toContain(token);
+      const m = JSON.parse(text) as Record<string, any>;
+      expect(m.mcp.auth).toMatchObject({ type: "bearer", header: "Authorization" });
+    } finally {
+      await stop(s);
+    }
+  });
+
   it("serves the x402 discovery manifest at both paths", async () => {
     for (const p of ["/.well-known/x402", "/api/x402"]) {
       const r = await fetch(`${base}${p}`, { headers: { origin: WEB } });
@@ -343,7 +382,10 @@ describe("agent api", () => {
       expect(m.contracts.creditVault).toBe(ADDRESSES.creditVault);
       expect(m.contracts.usdg).toBe(ADDRESSES.usdg);
       expect(m.contracts.credits.AION).toBe(CREDIT);
-      expect(m.mcp.url).toBe("/mcp");
+      expect(m.mcp.url).toBe(`${base}/mcp`);
+      expect(m.mcp.transport).toBe("streamable-http");
+      expect(m.mcp.auth).toBeUndefined();
+      expect(m.mcp.local).toEqual({ command: "npx", args: ["-y", "azhar-mcp"] });
       expect(m.payments[0].payTo).toBe(ADDRESSES.texelCredits);
       expect(m.endpoints.map((e: { path: string }) => e.path)).toContain("/api/v1/tx/mint");
     }

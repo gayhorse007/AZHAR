@@ -1,0 +1,50 @@
+# AZHAR
+
+> USDG-backed GPU compute credits on Robinhood Chain (chain id 4663). Four ERC-20 credits (AION = H100, KYRO = H200, ORBI = A100, LUMA = L40S) are minted from and redeemed to USDG through one CreditVault. Redemption pays USDG to your own wallet, which then pays a GPU vendor (Texel via x402, or LATENS). Reads and quotes are free; transaction endpoints return unsigned calldata for your wallet to sign. AZHAR never takes custody and charges no API fee. The contracts are unaudited.
+
+Amounts in requests are decimal strings (USDG has 6 decimals, credits 18). Responses give base units as strings. Agent API base URL: https://azharapi-production.up.railway.app
+
+## Agent API
+
+- [Discovery manifest](https://azharapi-production.up.railway.app/.well-known/x402): chain, contracts, SKUs, payment schemes, every endpoint and the MCP URL (also at /api/x402)
+- [Vaults](https://azharapi-production.up.railway.app/api/v1/vaults): GET, live supply, reserve, backing per credit, fee, POL and Uniswap state for every credit
+- [Quote](https://azharapi-production.up.railway.app/api/v1/quote?action=mint&sku=AION&amount=100): GET `action=mint|redeem|swap&sku=AION&amount=100[&direction=buy|sell]`; redeem answers 409 `no_supply` until credits exist
+- [POL](https://azharapi-production.up.railway.app/api/v1/pol): GET, protocol-owned liquidity and Uniswap v3 positions
+- [GPU offers](https://azharapi-production.up.railway.app/api/v1/gpu/offers?provider=texel&sku=AION): GET `provider=texel|latens&sku=AION`, normalized offers with hourly USD prices
+- POST /api/v1/tx/mint `{ sku, usdgIn, recipient, slippageBps? }`: unsigned mint plus USDG approval
+- POST /api/v1/tx/redeem `{ sku, credits, recipient, slippageBps?, vendor? }`: unsigned redeem; USDG goes to the sender
+- POST /api/v1/tx/swap `{ sku, direction: buy|sell, amountIn, recipient, slippageBps? }`: unsigned Uniswap v3 swap
+- POST /api/v1/tx/pol `{ sku, action: seed|collect }`: seed protocol-owned liquidity or collect fees
+- POST /api/v1/gpu/rent `{ gpu, minutes, sshKey }`: rent a Texel GPU; answers 402 with Texel's own x402 challenge (USDG on eip155:4663, payTo Texel Credits), retry with PAYMENT-SIGNATURE
+
+Transaction responses: `{ chainId, to, data, value, description, approvalTx?, steps[] }`. Send `steps` in order.
+
+## MCP
+
+- Local stdio server: `{ "mcpServers": { "azhar": { "command": "npx", "args": ["-y", "azhar-mcp"] } } }` (npm package `azhar-mcp`; until it is published, build `packages/mcp` from GitHub and run `node packages/mcp/dist/index.js`)
+- Remote: https://azharapi-production.up.railway.app/mcp, Streamable HTTP, POST only, `Authorization: Bearer <token>` from the operator
+- Tools: list_credits, get_credit_quote, list_gpu_offers, prepare_mint, prepare_redeem_usdg, prepare_redeem_compute, launch_texel_gpu, check_texel_instance, launch_latens_gpu, seed_pol
+- Tools return unsigned transactions unless AGENT_PRIVATE_KEY is set, the call passes confirm=true, and the amount is within AGENT_MAX_SPEND_USDG (default 25)
+
+## Contracts (Robinhood Chain mainnet, 4663, unaudited)
+
+| Contract | Address |
+| --- | --- |
+| CreditVault | 0xD5F976509AcB64369BC42Fbc23Cde0965D045458 |
+| AION (H100) | 0xEcDbFc1A3FeD7b904415A4486512464EE31cd1a6 |
+| KYRO (H200) | 0x8134Fe7d4e65ad7846a65A942A9CC3002C011DFf |
+| ORBI (A100) | 0xf214130719f7Cc416eaA6b561498e197A0925cFc |
+| LUMA (L40S) | 0xB056721002fBd8594Cea7daDAB154284bba2859D |
+| USDG | 0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168 |
+
+## Docs
+
+- [Web app](https://azhar-chi.vercel.app): dashboard, trade, GPU redemption, POL
+- [Docs page](https://azhar-chi.vercel.app/docs/): how credits, backing, redemption and agents work
+- [Full agent reference](https://azhar-chi.vercel.app/llms-full.txt): tools, request and response shapes
+- [GitHub](https://github.com/gayhorse007/AZHAR): contracts, SDK, MCP server, API, security notes
+
+## Optional
+
+- [Agent integrations](https://github.com/gayhorse007/AZHAR/tree/main/integrations): ElizaOS plugin, Virtuals GAME tools, MCP registry manifests
+- [Security](https://github.com/gayhorse007/AZHAR/blob/main/SECURITY.md): trust model and known risks

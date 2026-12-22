@@ -1,0 +1,158 @@
+# AZHAR
+
+> USDG-backed GPU compute credits on Robinhood Chain (chain id 4663, x402 network eip155:4663). Full reference for AI agents: how the protocol works, every HTTP endpoint with request and response shapes, the x402 GPU rental flow, and the MCP tools. Short version: https://azhar-chi.vercel.app/llms.txt
+
+Agent API base URL: https://azharapi-production.up.railway.app
+Machine-readable manifest: GET https://azharapi-production.up.railway.app/.well-known/x402 (same document at /api/x402)
+Source: https://github.com/gayhorse007/AZHAR
+The contracts are deployed on Robinhood Chain mainnet and are unaudited.
+
+## How credits work
+
+- Four ERC-20 credits each track one GPU class: AION (NVIDIA H100), KYRO (NVIDIA H200), ORBI (NVIDIA A100), LUMA (NVIDIA L40S). Each has its own USDG reserve inside the CreditVault.
+- A credit is a pro-rata claim on its reserve, not a fixed number of GPU-hours. Redeeming `amount` credits pays `amount × reserve ÷ supply` USDG minus the fee. If GPU prices rise, a credit buys fewer GPU-hours; if they fall, it buys more. Price moves cannot make the vault insolvent.
+- The first mint of a SKU is priced at the FLOPX reference price (USD per GPU-hour), so one credit starts at about one GPU-hour. After that the oracle is never used for pricing.
+- Minting and redeeming at the vault each charge the fee (0.25% by default, capped onchain at 2%, rounded up). Fees accrue per SKU and are periodically seeded, by anyone, into protocol-owned Uniswap v3 liquidity that can never be withdrawn. Uniswap pools charge their own fee (0.05% by default).
+- The protocol never rents, buys or resells GPUs. "Redeem for GPU" is two steps: the vault pays USDG to the caller's own wallet (the vendor is recorded as an onchain label), then that wallet pays Texel (x402 USDG authorization) or LATENS (USDG transfer to the quoted recipient).
+- The API never holds keys or funds and charges no fee. Every write is signed by the agent's or user's own wallet.
+
+## Units
+
+- Requests take decimal strings: `"100"` USDG, `"1.5"` credits. USDG has 6 decimals, credits 18.
+- Responses give base units as decimal strings (`"100000000"` = 100 USDG).
+- `sku` is one of `AION`, `KYRO`, `ORBI`, `LUMA`. `recipient` is a 0x address. `slippageBps` is 0 to 1000, default 50.
+- Errors: `{ "error": "<code>", "message": "..." }` with 400 (bad input), 404, 405, 409 (state does not allow the action) or 502 (upstream unreachable).
+
+## Discovery
+
+GET /.well-known/x402
+
+```json
+{
+  "x402Version": 2,
+  "name": "AZHAR",
+  "chain": { "name": "Robinhood Chain", "chainId": 4663, "network": "eip155:4663", "rpc": "https://rpc.mainnet.chain.robinhood.com" },
+  "contracts": { "creditVault": "0xD5F9…5458", "usdg": "0x5fc5…d168", "credits": { "AION": "0x…", "KYRO": "0x…", "ORBI": "0x…", "LUMA": "0x…" },
+                 "uniswapV3Factory": "0x…", "nonfungiblePositionManager": "0x…", "swapRouter02": "0x…", "quoterV2": "0x…",
+                 "texelCredits": "0x0F9C…45f0", "latensEscrow": "0x…" },
+  "skus": [{ "symbol": "AION", "gpu": "NVIDIA H100", "index": 0 }],
+  "payments": [{ "route": "POST /api/v1/gpu/rent", "protocol": "x402", "scheme": "exact", "network": "eip155:4663",
+                 "asset": "0x5fc5…d168", "assetSymbol": "USDG", "payTo": "0x0F9C…45f0",
+                 "headers": { "challenge": "PAYMENT-REQUIRED", "payment": "PAYMENT-SIGNATURE", "receipt": "PAYMENT-RESPONSE" } }],
+  "endpoints": [{ "method": "GET", "path": "/api/v1/vaults" }],
+  "mcp": { "url": "https://azharapi-production.up.railway.app/mcp", "transport": "streamable-http", "method": "POST",
+           "auth": { "type": "bearer", "header": "Authorization" }, "local": { "command": "npx", "args": ["-y", "azhar-mcp"] } },
+  "amounts": "Decimal strings in requests (USDG 6 decimals, credits 18). Responses give base units as strings."
+}
+```
+
+`mcp.auth` is present only when the hosted MCP endpoint requires a bearer token.
+
+## Read endpoints (free)
+
+### GET /api/v1/vaults
+
+```json
+{
+  "vaults": [{
+    "sku": "AION", "gpu": "NVIDIA H100", "credit": "0xEcDb…d1a6",
+    "decimals": { "usdg": 6, "credit": 18 },
+    "supply": "0", "reserve": "0", "backingPerCredit": "3750000", "feeBps": 25, "mintsPaused": false,
+    "reference": "…", "impliedHoursPerCredit": "…",
+    "pol": { "accrued": "0", "threshold": "…", "deployed": "0", "readyToSeed": false },
+    "uniswap": { "pool": null, "fee": 500, "positionTokenId": "0", "tickLower": 0, "tickUpper": 0, "live": null }
+  }]
+}
+```
+
+### GET /api/v1/quote?action=mint|redeem|swap&sku=AION&amount=100[&direction=buy|sell]
+
+- mint (`amount` in USDG): `{ "action": "mint", "sku": "AION", "mintsPaused": false, "quote": { "usdgIn": "100000000", "vault": { "shares": "26599999999999999000", "fee": "250000" }, "uniswap": null, "best": "vault" } }`
+- redeem (`amount` in credits): `{ "action": "redeem", "sku": "AION", "quote": { "shares": "…", "vault": { "usdgOut": "…", "fee": "…" }, "uniswap": null, "best": "vault" } }`. Returns 409 `{ "error": "no_supply", "message": "No credits in circulation yet — mint first." }` while supply is zero.
+- swap (`direction` buy = USDG in, sell = credits in): Uniswap v3 quote; 409 `no_pool` when no pool or liquidity exists.
+
+### GET /api/v1/pol
+
+Protocol-owned liquidity per SKU: accrued fees, seeding threshold, deployed amount, readiness, and the Uniswap v3 position.
+
+### GET /api/v1/gpu/offers?provider=texel|latens&sku=AION
+
+```json
+{
+  "provider": "latens", "sku": "AION", "rent": "POST /api/latens/execute",
+  "offers": [{ "provider": "latens", "id": "vast:dedicated_instance:65117822", "name": "H100 SXM", "gpuModel": "H100 SXM",
+               "gpuCount": 1, "vramGb": 80, "available": true, "pricePerHourUsd": 1.788889, "region": "Washington, US", "source": "vast" }]
+}
+```
+
+Texel offers carry the x402 hourly rate (Texel's listed rate less 30%) and `rent: "POST /api/v1/gpu/rent"`.
+
+## Transaction builders (unsigned)
+
+Every builder returns:
+
+```json
+{
+  "chainId": 4663, "to": "0x…", "data": "0x…", "value": "0", "description": "…",
+  "approvalTx": { "chainId": 4663, "to": "0x…", "data": "0x…", "value": "0", "description": "Approve USDG" },
+  "steps": [ { "...": "approval first when needed" }, { "...": "main transaction" } ]
+}
+```
+
+Sign and send `steps` in order from the wallet named in the request. Nothing is sent by the API.
+
+- POST /api/v1/tx/mint `{ "sku": "AION", "usdgIn": "100", "recipient": "0x…", "slippageBps": 50 }`: USDG approval plus CreditVault mint with minSharesOut. 409 when mints are paused.
+- POST /api/v1/tx/redeem `{ "sku": "AION", "credits": "1.5", "recipient": "0x…", "slippageBps": 50, "vendor": "texel" }`: redeem to USDG; with `vendor` (texel or latens) it builds `redeemToVendor`, which still pays the sender. 409 while supply is zero.
+- POST /api/v1/tx/swap `{ "sku": "AION", "direction": "buy", "amountIn": "100", "recipient": "0x…", "slippageBps": 50 }`: approval to SwapRouter02 plus an exact-input Uniswap v3 swap. 409 without a pool.
+- POST /api/v1/tx/pol `{ "sku": "AION", "action": "seed" }` or `"collect"`: permissionless POL seeding (409 unless ready) or fee collection (409 without a position).
+
+## GPU rental with x402 (Texel)
+
+1. POST /api/v1/gpu/rent `{ "gpu": "h100-sxm", "minutes": 10, "sshKey": "ssh-ed25519 AAAA…" }`. `gpu` is a Texel SKU id, `minutes` is 10 to 1440, `sshKey` is a public key (private keys are refused).
+2. The API relays Texel's own response: HTTP 402 with a base64 `PAYMENT-REQUIRED` header (x402 v2).
+3. Check `accepts[0]` before signing: `network === "eip155:4663"`, `asset` is USDG (0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168), `payTo` is Texel Credits (0x0F9Ca8534Fe3E2282d3E483861319381219445f0), and `amount` is within your cap.
+4. Sign the `exact` (EIP-3009) authorization with your wallet and repeat the same POST with the `PAYMENT-SIGNATURE` header.
+5. Texel answers 200 with the instance and SSH details, plus `PAYMENT-RESPONSE`. Payment goes from your wallet to Texel; AZHAR never receives it.
+
+LATENS (backup vendor) uses its own flow through POST /api/latens/execute: the 402 body carries a quote; pay it with a USDG transfer to LATENS's treasury, then retry with `X-Payment` and `X-Latens-Wallet`.
+
+## MCP server
+
+- npm package `azhar-mcp`, bin `azhar-mcp`, stdio. Config: `{ "mcpServers": { "azhar": { "command": "npx", "args": ["-y", "azhar-mcp"] } } }`. Until the package is published, build `packages/mcp` from GitHub and run `node packages/mcp/dist/index.js`.
+- Remote: https://azharapi-production.up.railway.app/mcp (Streamable HTTP, stateless, POST only, `Authorization: Bearer <token>` from the operator).
+- Environment: `RH_RPC_URL` (default https://rpc.mainnet.chain.robinhood.com), `CREDIT_VAULT` (default the mainnet vault), `AGENT_PRIVATE_KEY` (optional; enables sending), `AGENT_MAX_SPEND_USDG` (default 25).
+- Spending happens only when AGENT_PRIVATE_KEY is set, the call passes `confirm: true`, and the amount is within AGENT_MAX_SPEND_USDG. Otherwise tools return unsigned transactions.
+
+| Tool | Inputs | Does |
+| --- | --- | --- |
+| list_credits | none | Live state of the four credits: backing, FLOPX reference, implied GPU-hours, reserve, supply, POL, Uniswap price |
+| get_credit_quote | sku, side: mint\|redeem, amount | Vault vs Uniswap v3 quote with a best-route hint |
+| list_gpu_offers | sku, vendor: texel\|latens\|both (default both) | Texel SKUs and x402 rates plus LATENS offers |
+| prepare_mint | sku, usdg, recipient, slippageBps?, confirm? | USDG approve + mint |
+| prepare_redeem_usdg | sku, credits, recipient, slippageBps?, confirm? | Redeem credits for USDG to recipient |
+| prepare_redeem_compute | sku, credits, vendor: texel\|latens, slippageBps?, confirm? | redeemToVendor: USDG to the caller's wallet, labelled for the vendor |
+| launch_texel_gpu | gpu, minutes (10-1440), sshPublicKey, maxUsdg, confirm? | x402 Texel rental from the agent wallet, offer verified before signing |
+| check_texel_instance | id | Texel instance status, SSH details, remaining paid seconds |
+| launch_latens_gpu | sku, gpuModel, durationHours, sshPublicKey, maxSpendUsd, offerId?, diskGb?, dockerImage?, confirm? | LATENS quote paid by USDG transfer to the checked treasury |
+| seed_pol | sku, confirm? | Permissionless seedPol once the threshold is met |
+
+## Contracts (Robinhood Chain mainnet, 4663, unaudited)
+
+| Contract | Address |
+| --- | --- |
+| CreditVault | 0xD5F976509AcB64369BC42Fbc23Cde0965D045458 |
+| AION (H100) | 0xEcDbFc1A3FeD7b904415A4486512464EE31cd1a6 |
+| KYRO (H200) | 0x8134Fe7d4e65ad7846a65A942A9CC3002C011DFf |
+| ORBI (A100) | 0xf214130719f7Cc416eaA6b561498e197A0925cFc |
+| LUMA (L40S) | 0xB056721002fBd8594Cea7daDAB154284bba2859D |
+| USDG | 0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168 |
+| Texel Credits (x402 payTo) | 0x0F9Ca8534Fe3E2282d3E483861319381219445f0 |
+
+Source is verified on Sourcify. Explorer: https://robinhoodchain.blockscout.com
+
+## Links
+
+- Web app: https://azhar-chi.vercel.app
+- Docs: https://azhar-chi.vercel.app/docs/
+- GitHub: https://github.com/gayhorse007/AZHAR
+- Security notes: https://github.com/gayhorse007/AZHAR/blob/main/SECURITY.md

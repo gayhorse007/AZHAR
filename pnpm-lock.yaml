@@ -11,7 +11,7 @@ importers:
   apps/api:
     dependencies:
       '@azhar/mcp':
-        specifier: workspace:*
+        specifier: workspace:azhar-mcp@*
         version: link:../../packages/mcp
       '@azhar/sdk':
         specifier: workspace:*
@@ -90,12 +90,18 @@ importers:
 
   packages/mcp:
     dependencies:
-      '@azhar/sdk':
-        specifier: workspace:*
-        version: link:../sdk
       '@modelcontextprotocol/sdk':
         specifier: ^1.32.3
         version: 1.32.3(zod@3.25.76)
+      '@noble/curves':
+        specifier: ^2.5.1
+        version: 2.5.1
+      '@x402/evm':
+        specifier: ^2.34.0
+        version: 2.34.0(typescript@5.9.3)
+      '@x402/fetch':
+        specifier: ^2.34.0
+        version: 2.34.0
       viem:
         specifier: ^2.58.14
         version: 2.58.14(typescript@5.9.3)(zod@3.25.76)
@@ -103,9 +109,15 @@ importers:
         specifier: ^3.25.0
         version: 3.25.76
     devDependencies:
+      '@azhar/sdk':
+        specifier: workspace:*
+        version: link:../sdk
       '@types/node':
         specifier: ^24.0.0
         version: 24.19.5
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
       typescript:
         specifier: ^5.9.0
         version: 5.9.3

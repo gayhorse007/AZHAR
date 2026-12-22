@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createServer as createHttpServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { ApiConfig } from "./config.js";
 import { applyCors } from "./cors.js";
@@ -17,10 +18,28 @@ export interface AppOptions {
   log?: (line: string) => void;
 }
 
+/**
+ * llms.txt is maintained once, in apps/web/public (the web build copies it to the site root). Same relative path
+ * from src/ (tests) and dist/ (production; Dockerfile.railway copies apps/web/public). Read once, on first request.
+ */
+const LLMS_TXT_URL = new URL("../../web/public/llms.txt", import.meta.url);
+let llmsTxt: string | null | undefined;
+function readLlmsTxt(): string | null {
+  if (llmsTxt === undefined) {
+    try {
+      llmsTxt = readFileSync(LLMS_TXT_URL, "utf8");
+    } catch {
+      llmsTxt = null;
+    }
+  }
+  return llmsTxt;
+}
+
 /** Route group for logs: never the full path, which can carry Texel instance ids. */
 function routeGroup(pathname: string): string {
   if (pathname === "/health") return "/health";
   if (pathname === "/mcp") return "/mcp";
+  if (pathname === "/llms.txt") return "/llms.txt";
   if (DISCOVERY_PATHS.has(pathname)) return "/.well-known/x402";
   // Agent routes carry no secrets in the path, but keep logs to fixed groups anyway.
   if (pathname.startsWith(AGENT_PREFIX)) return pathname.startsWith("/api/v1/tx/") ? "/api/v1/tx/*" : pathname.startsWith("/api/v1/gpu/") ? "/api/v1/gpu/*" : "/api/v1/*";
@@ -48,8 +67,16 @@ export function createApp(config: ApiConfig, opts: AppOptions = {}): Server {
       sendJson(res, 200, { ok: true, corsOrigins: [...config.allowedOrigins] });
       return;
     }
+    if (url.pathname === "/llms.txt") {
+      if (req.method !== "GET" && req.method !== "HEAD") throw new HttpError(405, "Method not allowed");
+      const text = readLlmsTxt();
+      if (text === null) throw new HttpError(404, "Not found");
+      res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=300" });
+      res.end(req.method === "HEAD" ? undefined : text);
+      return;
+    }
     if (DISCOVERY_PATHS.has(url.pathname) || url.pathname.startsWith(AGENT_PREFIX)) {
-      await handleAgent(req, res, url, agentDeps, config.texelUpstream, opts.fetchImpl);
+      await handleAgent(req, res, url, agentDeps, config.texelUpstream, opts.fetchImpl, { mcpAuthRequired: Boolean(config.mcpAuthToken) });
       return;
     }
     if (url.pathname === "/mcp") {

@@ -17,8 +17,10 @@ RUN pnpm install --frozen-lockfile --filter "@azhar/api..."
 COPY packages/sdk packages/sdk
 COPY packages/mcp packages/mcp
 COPY apps/api apps/api
+# /llms.txt is served from the web app's copy (one source of truth).
+COPY apps/web/public/llms.txt apps/web/public/llms.txt
 RUN pnpm --filter @azhar/sdk build \
- && pnpm --filter @azhar/mcp build \
+ && pnpm --filter azhar-mcp build \
  && pnpm --filter @azhar/api build
 
 FROM node:22-slim

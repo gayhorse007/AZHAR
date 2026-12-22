@@ -1,0 +1,41 @@
+# Smithery config for the azhar-mcp stdio server (https://smithery.ai/docs/build/project-config).
+# Runs the published npm package; publish azhar-mcp to npm first.
+startCommand:
+  type: stdio
+  configSchema:
+    type: object
+    properties:
+      rpcUrl:
+        type: string
+        title: RH_RPC_URL
+        description: Robinhood Chain RPC URL.
+        default: https://rpc.mainnet.chain.robinhood.com
+      creditVault:
+        type: string
+        title: CREDIT_VAULT
+        description: CreditVault address. Defaults to the mainnet deployment.
+        default: "0xD5F976509AcB64369BC42Fbc23Cde0965D045458"
+        pattern: "^0x[0-9a-fA-F]{40}$"
+      maxSpendUsdg:
+        type: string
+        title: AGENT_MAX_SPEND_USDG
+        description: Per-call USDG spend cap, used only if a local signing key is configured outside Smithery.
+        default: "25"
+        pattern: "^[0-9]+(\\.[0-9]{1,6})?$"
+    # Nothing is required. No private key is accepted here: without AGENT_PRIVATE_KEY every tool returns
+    # unsigned transactions for the user's own wallet to sign.
+    required: []
+  commandFunction: |-
+    (config) => ({
+      command: "npx",
+      args: ["-y", "azhar-mcp"],
+      env: {
+        RH_RPC_URL: config.rpcUrl || "https://rpc.mainnet.chain.robinhood.com",
+        CREDIT_VAULT: config.creditVault || "0xD5F976509AcB64369BC42Fbc23Cde0965D045458",
+        AGENT_MAX_SPEND_USDG: config.maxSpendUsdg || "25"
+      }
+    })
+  exampleConfig:
+    rpcUrl: https://rpc.mainnet.chain.robinhood.com
+    creditVault: "0xD5F976509AcB64369BC42Fbc23Cde0965D045458"
+    maxSpendUsdg: "25"

@@ -1,6 +1,6 @@
 # Security
 
-**Status: unaudited.** Neither `CreditVault` nor `ComputeCredit` has been audited. Do not deposit funds you cannot afford to lose. Nothing in this repository has been deployed to mainnet.
+**Status: unaudited.** Neither `CreditVault` nor `ComputeCredit` has been audited. Do not deposit funds you cannot afford to lose. The contracts are deployed on Robinhood Chain mainnet (addresses in README.md) and remain unaudited.
 
 Report vulnerabilities privately to `zyan`. Please do not open public issues for security bugs.
 

@@ -1,0 +1,70 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.gayhorse007/azhar",
+  "description": "USDG-backed GPU compute credits on Robinhood Chain: quotes, unsigned txs, x402 GPU rentals.",
+  "repository": {
+    "url": "https://github.com/gayhorse007/AZHAR",
+    "source": "github",
+    "subfolder": "packages/mcp"
+  },
+  "version": "0.1.0",
+  "websiteUrl": "https://azhar-chi.vercel.app",
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "azhar-mcp",
+      "version": "0.1.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "RH_RPC_URL",
+          "description": "Robinhood Chain RPC URL",
+          "isRequired": false,
+          "isSecret": false,
+          "default": "https://rpc.mainnet.chain.robinhood.com",
+          "format": "string"
+        },
+        {
+          "name": "CREDIT_VAULT",
+          "description": "CreditVault address (defaults to the mainnet deployment)",
+          "isRequired": false,
+          "isSecret": false,
+          "default": "0xD5F976509AcB64369BC42Fbc23Cde0965D045458",
+          "format": "string"
+        },
+        {
+          "name": "AGENT_MAX_SPEND_USDG",
+          "description": "Per-call USDG spend cap when sending is enabled",
+          "isRequired": false,
+          "isSecret": false,
+          "default": "25",
+          "format": "string"
+        },
+        {
+          "name": "AGENT_PRIVATE_KEY",
+          "description": "Optional. Enables sending from a dedicated agent wallet; without it every tool returns unsigned transactions",
+          "isRequired": false,
+          "isSecret": true,
+          "format": "string"
+        }
+      ]
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://azharapi-production.up.railway.app/mcp",
+      "headers": [
+        {
+          "name": "Authorization",
+          "description": "Bearer <token> issued by the AZHAR operator",
+          "isRequired": true,
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "name": "@azhar/plugin-eliza",
+  "version": "0.1.0",
+  "private": true,
+  "description": "ElizaOS plugin for AZHAR GPU compute credits: read actions and unsigned transaction builders over the AZHAR HTTP agent API.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./src/index.ts",
+  "keywords": ["elizaos", "eliza-plugin", "x402", "robinhood-chain", "gpu", "ai-agents"],
+  "peerDependencies": {
+    "@elizaos/core": "^1.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@elizaos/core": { "optional": true }
+  }
+}

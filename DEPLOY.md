@@ -290,11 +290,15 @@ Deploy the API first, so you know its URL when you configure the web app.
 `/gpu/offers`, `POST /api/v1/tx/*` for unsigned transactions, and `POST /api/v1/gpu/rent`, which relays Texel's x402
 challenge). Quick check: `curl.exe -s "$api/.well-known/x402"`.
 
+The manifest's `mcp.url` is absolute (built from `x-forwarded-proto` and `Host`), and `mcp.auth` says a bearer token
+is needed when `MCP_AUTH_TOKEN` is set (the token itself is never shown). Agents without a token can run the same
+tools locally with `npx -y azhar-mcp` (see "Quick start for agents" in README.md).
+
 **Remote MCP clients** connect to `$api/mcp` (Streamable HTTP, stateless, POST only) with the header
 `Authorization: Bearer <MCP_AUTH_TOKEN>`. Example client config:
 
 ```json
-{ "mcpServers": { "azhar": { "url": "https://azhar-api-production.up.railway.app/mcp",
+{ "mcpServers": { "azhar": { "url": "https://azharapi-production.up.railway.app/mcp",
   "headers": { "Authorization": "Bearer <MCP_AUTH_TOKEN>" } } } }
 ```
 

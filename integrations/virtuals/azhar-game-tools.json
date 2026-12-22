@@ -1,0 +1,74 @@
+{
+  "schema": "azhar-game-tools/1",
+  "description": "AZHAR tools for Virtuals GAME agents. Each function maps to one HTTP call on the AZHAR agent API. Read-only: builders return unsigned transactions; nothing is signed or sent.",
+  "apiBaseUrl": "https://azharapi-production.up.railway.app",
+  "discovery": "https://azharapi-production.up.railway.app/.well-known/x402",
+  "worker": {
+    "id": "azhar_gpu_credits",
+    "name": "AZHAR GPU Credits",
+    "description": "Reads AZHAR's USDG-backed GPU compute credits on Robinhood Chain (AION H100, KYRO H200, ORBI A100, LUMA L40S), quotes mints, redemptions and swaps, lists GPU rental offers, and prepares unsigned transactions for the user's own wallet."
+  },
+  "functions": [
+    {
+      "name": "azhar_list_credits",
+      "description": "List the four AZHAR GPU credits with live supply, USDG reserve, backing per credit, fee and pool state.",
+      "args": [],
+      "http": { "method": "GET", "path": "/api/v1/vaults" }
+    },
+    {
+      "name": "azhar_get_quote",
+      "description": "Quote an AZHAR action. mint: amount is USDG in. redeem: amount is credits in (409 until credits exist). swap: Uniswap v3, set direction buy or sell.",
+      "args": [
+        { "name": "action", "description": "mint, redeem or swap", "type": "string" },
+        { "name": "sku", "description": "AION, KYRO, ORBI or LUMA", "type": "string" },
+        { "name": "amount", "description": "Decimal amount, e.g. 100", "type": "string" },
+        { "name": "direction", "description": "For swap only: buy (USDG in) or sell (credits in)", "type": "string", "optional": true }
+      ],
+      "http": { "method": "GET", "path": "/api/v1/quote", "query": ["action", "sku", "amount", "direction"] }
+    },
+    {
+      "name": "azhar_list_gpu_offers",
+      "description": "List live GPU rental offers an AZHAR credit can pay for, from Texel (x402) or LATENS, with hourly USD prices.",
+      "args": [
+        { "name": "sku", "description": "AION, KYRO, ORBI or LUMA", "type": "string" },
+        { "name": "provider", "description": "texel or latens (default texel)", "type": "string", "optional": true }
+      ],
+      "http": { "method": "GET", "path": "/api/v1/gpu/offers", "query": ["provider", "sku"] }
+    },
+    {
+      "name": "azhar_prepare_mint",
+      "description": "Build unsigned USDG approval + mint transactions. Returns { chainId, to, data, value, steps[] } to sign in order. Does not send.",
+      "args": [
+        { "name": "sku", "description": "AION, KYRO, ORBI or LUMA", "type": "string" },
+        { "name": "usdgIn", "description": "USDG to spend, decimal string", "type": "string" },
+        { "name": "recipient", "description": "0x address that receives the credits", "type": "string" },
+        { "name": "slippageBps", "description": "0-1000, default 50", "type": "number", "optional": true }
+      ],
+      "http": { "method": "POST", "path": "/api/v1/tx/mint", "body": ["sku", "usdgIn", "recipient", "slippageBps"] }
+    },
+    {
+      "name": "azhar_prepare_redeem",
+      "description": "Build an unsigned redemption of credits for USDG, paid to the sending wallet (optionally labelled for vendor texel or latens). Does not send.",
+      "args": [
+        { "name": "sku", "description": "AION, KYRO, ORBI or LUMA", "type": "string" },
+        { "name": "credits", "description": "Credits to redeem, decimal string", "type": "string" },
+        { "name": "recipient", "description": "0x address that receives the USDG", "type": "string" },
+        { "name": "vendor", "description": "Optional label: texel or latens", "type": "string", "optional": true },
+        { "name": "slippageBps", "description": "0-1000, default 50", "type": "number", "optional": true }
+      ],
+      "http": { "method": "POST", "path": "/api/v1/tx/redeem", "body": ["sku", "credits", "recipient", "vendor", "slippageBps"] }
+    },
+    {
+      "name": "azhar_prepare_swap",
+      "description": "Build an unsigned Uniswap v3 swap between USDG and an AZHAR credit (buy = USDG in, sell = credits in). Does not send.",
+      "args": [
+        { "name": "sku", "description": "AION, KYRO, ORBI or LUMA", "type": "string" },
+        { "name": "direction", "description": "buy or sell", "type": "string" },
+        { "name": "amountIn", "description": "Input amount, decimal string", "type": "string" },
+        { "name": "recipient", "description": "0x address that receives the output", "type": "string" },
+        { "name": "slippageBps", "description": "0-1000, default 50", "type": "number", "optional": true }
+      ],
+      "http": { "method": "POST", "path": "/api/v1/tx/swap", "body": ["sku", "direction", "amountIn", "recipient", "slippageBps"] }
+    }
+  ]
+}

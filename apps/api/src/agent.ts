@@ -172,7 +172,29 @@ async function allStates(deps: AgentDeps): Promise<VaultState[]> {
 
 // ---------------------------------------------------------------- discovery
 
-export function manifest(credits: Record<string, Address> | null) {
+/**
+ * Public origin of this request: `x-forwarded-proto` (set by Railway and most proxies) or http, plus the Host header.
+ * Both are validated so a forged header cannot inject anything but a hostname. Null when Host is missing or invalid.
+ */
+export function publicOrigin(req: Pick<IncomingMessage, "headers">): string | null {
+  const host = req.headers.host?.trim().toLowerCase();
+  if (!host || !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*|\[[0-9a-f:.]+\])(?::\d{1,5})?$/.test(host)) {
+    return null;
+  }
+  const fwd = req.headers["x-forwarded-proto"];
+  const proto = (Array.isArray(fwd) ? fwd[0] : fwd)?.split(",")[0]?.trim().toLowerCase();
+  return `${proto === "https" || proto === "http" ? proto : "http"}://${host}`;
+}
+
+export interface ManifestOptions {
+  /** Public origin for absolute URLs; null keeps them relative. */
+  origin?: string | null;
+  /** True when /mcp requires a bearer token. Only this flag is published, never the token. */
+  mcpAuthRequired?: boolean;
+}
+
+export function manifest(credits: Record<string, Address> | null, opts: ManifestOptions = {}) {
+  const mcpUrl = opts.origin ? `${opts.origin}/mcp` : "/mcp";
   return {
     x402Version: 2,
     name: "AZHAR",
@@ -224,7 +246,21 @@ export function manifest(credits: Record<string, Address> | null) {
       { method: "GET|POST", path: "/api/texel/*", description: "Texel API proxy (adds CORS)" },
       { method: "GET|POST", path: "/api/latens/*", description: "LATENS agent API proxy (adds CORS)" },
     ],
-    mcp: { url: "/mcp", transport: "streamable-http", method: "POST" },
+    mcp: {
+      url: mcpUrl,
+      transport: "streamable-http",
+      method: "POST",
+      ...(opts.mcpAuthRequired
+        ? {
+            auth: {
+              type: "bearer",
+              header: "Authorization",
+              note: "This server requires Authorization: Bearer <token>; ask its operator for a token. Without one, run the same tools locally: npx -y azhar-mcp",
+            },
+          }
+        : {}),
+      local: { command: "npx", args: ["-y", "azhar-mcp"] },
+    },
     amounts: "Decimal strings in requests (USDG 6 decimals, credits 18). Responses give base units as strings.",
   };
 }
@@ -467,13 +503,14 @@ export async function handleAgent(
   deps: AgentDeps,
   texelUpstream: string,
   fetchImpl?: FetchLike,
+  opts: { mcpAuthRequired?: boolean } = {},
 ): Promise<void> {
   const method = req.method ?? "GET";
   const path = url.pathname;
 
   if (DISCOVERY_PATHS.has(path)) {
     if (method !== "GET") throw new HttpError(405, "Method not allowed");
-    return send(res, 200, manifest(await creditAddresses(deps)));
+    return send(res, 200, manifest(await creditAddresses(deps), { origin: publicOrigin(req), mcpAuthRequired: opts.mcpAuthRequired }));
   }
 
   const route = path.slice(AGENT_PREFIX.length).replace(/\/+$/, "");

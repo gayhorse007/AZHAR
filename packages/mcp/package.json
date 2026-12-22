@@ -1,29 +1,27 @@
 {
-  "name": "@azhar/mcp",
+  "name": "azhar-mcp",
   "version": "0.1.0",
-  "private": true,
+  "mcpName": "io.github.gayhorse007/azhar",
+  "description": "MCP server for AZHAR: USDG-backed GPU compute credits on Robinhood Chain. Quotes, unsigned transactions, and x402 GPU rentals for AI agents.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gayhorse007/AZHAR.git",
+    "directory": "packages/mcp"
+  },
+  "homepage": "https://github.com/gayhorse007/AZHAR#readme",
+  "keywords": [
+    "mcp",
+    "x402",
+    "robinhood-chain",
+    "gpu",
+    "ai-agents"
+  ],
   "type": "module",
   "bin": {
     "azhar-mcp": "./dist/index.js"
   },
   "main": "./dist/index.js",
-  "scripts": {
-    "build": "tsc -p tsconfig.build.json",
-    "start": "node dist/index.js",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run"
-  },
-  "dependencies": {
-    "@azhar/sdk": "workspace:*",
-    "@modelcontextprotocol/sdk": "^1.32.3",
-    "viem": "^2.58.14",
-    "zod": "^3.25.0"
-  },
-  "devDependencies": {
-    "@types/node": "^24.0.0",
-    "typescript": "^5.9.0",
-    "vitest": "^3.2.0"
-  },
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
@@ -34,5 +32,34 @@
       "types": "./dist/server.d.ts",
       "import": "./dist/server.js"
     }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json --emitDeclarationOnly && node scripts/bundle.mjs",
+    "start": "node dist/index.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "prepack": "pnpm run build"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@noble/curves": "^2.5.1",
+    "@x402/evm": "^2.34.0",
+    "@x402/fetch": "^2.34.0",
+    "viem": "^2.58.14",
+    "zod": "^3.25.0"
+  },
+  "devDependencies": {
+    "@azhar/sdk": "workspace:*",
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0",
+    "vitest": "^3.2.0",
+    "esbuild": "^0.28.2"
   }
 }

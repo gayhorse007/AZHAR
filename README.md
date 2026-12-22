@@ -13,14 +13,48 @@ Each credit is a **pro-rata claim on its SKU's USDG reserve**, not a fixed numbe
 
 The protocol issues credits, runs the primary market (mint and redeem at the vault) and pays redemptions in USDG. It never leases, buys, resells or provisions GPUs. To turn credits into GPU time, a user redeems to their **own wallet** and that wallet pays the vendor: Texel first via x402, LATENS as backup. There is no database, indexer or keeper, and no server ever holds user keys. Everything runs as contracts plus client-side code, with one optional stateless relay (`apps/api`) for browsers and remote agents.
 
-Owner: `zyan`. **Contracts are unaudited and not deployed.** See [SECURITY.md](SECURITY.md).
+Owner: `zyan`. **The contracts are deployed on Robinhood Chain mainnet and are unaudited.** See [SECURITY.md](SECURITY.md).
+
+## Quick start for agents
+
+**1. Discover.** One GET returns the chain, contracts, payment schemes, every agent endpoint and the MCP URL:
+
+```sh
+curl -s https://azharapi-production.up.railway.app/.well-known/x402
+```
+
+**2. Local MCP over stdio (one line).** Read-only by default: tools return unsigned transactions for your own wallet.
+
+```json
+{ "mcpServers": { "azhar": { "command": "npx", "args": ["-y", "azhar-mcp"] } } }
+```
+
+`npx -y azhar-mcp` works once the `azhar-mcp` package is published to npm. Until then, build it from this repo
+(`pnpm --filter azhar-mcp build`) and use `"command": "node", "args": ["packages/mcp/dist/index.js"]`.
+
+**3. Remote MCP over HTTP.** The hosted server speaks stateless Streamable HTTP at `/mcp` (POST only) and requires a
+bearer token from the operator:
+
+```json
+{ "mcpServers": { "azhar": { "url": "https://azharapi-production.up.railway.app/mcp",
+  "headers": { "Authorization": "Bearer <MCP_AUTH_TOKEN>" } } } }
+```
+
+Signing never happens on the hosted server. Locally it happens only when `AGENT_PRIVATE_KEY` is set, the tool call
+passes `confirm: true`, and the amount is within `AGENT_MAX_SPEND_USDG` (default 25).
+
+## Agent integrations
+
+[`integrations/`](integrations/README.md) holds machine-readable discovery files and framework adapters: `llms.txt`,
+MCP Registry `server.json`, Smithery config, an ElizaOS plugin and Virtuals GAME tools, with the human submission
+steps for each registry.
 
 ## Layout
 
 ```
 contracts/        Foundry: CreditVault, ComputeCredit, tests, deploy scripts
 packages/sdk/     TypeScript SDK (viem, @x402/fetch, @x402/evm)
-packages/mcp/     stdio MCP server for AI agents (uses the SDK)
+packages/mcp/     stdio MCP server for AI agents, published as `azhar-mcp` (SDK bundled in with esbuild)
 apps/web/         Next.js static web app (wagmi + Tailwind), no server routes
 apps/api/         optional stateless API: /health, Texel and LATENS CORS proxies, x402 agent API (/.well-known/x402,
                   /api/v1/*: reads, quotes, unsigned tx builders, x402 GPU rent), MCP over Streamable HTTP (Railway)
@@ -71,7 +105,7 @@ cd contracts && forge build && cd .. && node scripts/gen-abi.mjs
 
 Windows note: if the repository path is very long, esbuild-based tools (vitest) can fail to start with `ENOENT`. Move the repo to a shorter path, or set `ESBUILD_BINARY_PATH` to a copy of `esbuild.exe` that sits at a short path.
 
-## Deploy (not done; mainnet only when you decide)
+## Deploy (mainnet deployment done; addresses under Deployment)
 
 ```bash
 cp .env.example .env   # fill OWNER (multisig) and PRIVATE_KEY
@@ -116,17 +150,25 @@ const txs = [buildApproveUsdg(100_000_000n, cfg), buildMint({ sku: "AION", usdgI
 
 ## MCP server
 
+`packages/mcp` is the npm package `azhar-mcp` (bin `azhar-mcp`). Its build bundles `@azhar/sdk` into
+`dist/index.js` and `dist/server.js` with esbuild, so the published package has no workspace dependency;
+`azhar-mcp --help` prints usage to stderr. To publish, run `pnpm publish` from `packages/mcp` (pnpm rewrites the
+`workspace:` dev dependency). Config, after publishing or from a local build:
+
 ```json
 {
   "mcpServers": {
     "azhar": {
-      "command": "node",
-      "args": ["packages/mcp/dist/index.js"],
-      "env": { "CREDIT_VAULT": "0x…", "RH_RPC_URL": "https://rpc.mainnet.chain.robinhood.com" }
+      "command": "npx",
+      "args": ["-y", "azhar-mcp"],
+      "env": { "RH_RPC_URL": "https://rpc.mainnet.chain.robinhood.com" }
     }
   }
 }
 ```
+
+From a checkout, use `"command": "node", "args": ["packages/mcp/dist/index.js"]`. `CREDIT_VAULT` defaults to the
+mainnet vault.
 
 The tools are `list_credits`, `get_credit_quote`, `list_gpu_offers`, `prepare_mint`, `prepare_redeem_usdg`, `prepare_redeem_compute`, `launch_texel_gpu`, `check_texel_instance`, `launch_latens_gpu` and `seed_pol`. By default they return unsigned transactions. The server signs locally only when `AGENT_PRIVATE_KEY` is set, the call passes `confirm: true`, and the amount is within `AGENT_MAX_SPEND_USDG` (default 25).
 

@@ -5,6 +5,7 @@ watchPatterns = [
   "apps/api/**",
   "packages/sdk/**",
   "packages/mcp/**",
+  "apps/web/public/llms.txt",
   "pnpm-lock.yaml",
   "Dockerfile.railway",
   "railway.toml",
