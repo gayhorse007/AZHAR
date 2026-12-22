@@ -36,6 +36,8 @@ setLatensApiBase(API_URL ? `${API_URL}/api/latens` : undefined);
 export const WALLETCONNECT_PROJECT_ID = process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID?.trim() || undefined;
 
 const SITE_URL = typeof window !== "undefined" ? window.location.origin : "https://azhar-chi.vercel.app";
+const APP_NAME = "AZHAR";
+const APP_ICON = "https://azhar-chi.vercel.app/icon.svg";
 
 const connectors: CreateConnectorFn[] = [injected()];
 if (WALLETCONNECT_PROJECT_ID) {
@@ -44,15 +46,17 @@ if (WALLETCONNECT_PROJECT_ID) {
       projectId: WALLETCONNECT_PROJECT_ID,
       showQrModal: true,
       metadata: {
-        name: "AZHAR",
+        name: APP_NAME,
         description: "The AMM for GPU compute on Robinhood Chain",
         url: SITE_URL,
-        icons: ["https://azhar-chi.vercel.app/icon.svg"],
+        icons: [APP_ICON],
       },
+      // No analytics beacons to WalletConnect's pulse endpoint; the relay itself is unaffected.
+      telemetryEnabled: false,
     }),
   );
 }
-connectors.push(coinbaseWallet({ appName: "AZHAR" }));
+connectors.push(coinbaseWallet({ appName: APP_NAME, appLogoUrl: APP_ICON, preference: { options: "all" } }));
 
 export const wagmiConfig = createConfig({
   chains: [robinhoodChain],

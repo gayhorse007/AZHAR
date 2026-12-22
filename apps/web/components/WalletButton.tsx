@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { useAccount, useConnect, useDisconnect, useSwitchChain, type Connector } from "wagmi";
 import { numberToHex } from "viem";
 import { robinhoodChain } from "@azhar/sdk";
@@ -37,6 +38,46 @@ function pickerConnectors(connectors: readonly Connector[]): { connector: Connec
   const cb = connectors.find((c) => c.type === "coinbaseWallet");
   if (cb) out.push({ connector: cb, hint: "App or extension" });
   return out;
+}
+
+/** True below Tailwind's `sm` breakpoint (640px), where the picker becomes a bottom sheet. */
+function useIsSmall(): boolean {
+  const [small, setSmall] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 639.98px)");
+    const update = () => setSmall(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
+  return small;
+}
+
+/** Phones: a bottom sheet over a dimmed backdrop, portalled to <body> so it never sits under or over the tab bar. */
+function Sheet({ onClose, panelRef, children }: { onClose: () => void; panelRef: RefObject<HTMLDivElement | null>; children: ReactNode }) {
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, []);
+  return createPortal(
+    <div className="fixed inset-0 z-[100] flex items-end">
+      <div className="absolute inset-0 bg-ink/25 backdrop-blur-[2px]" onClick={onClose} aria-hidden="true" />
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Connect a wallet"
+        className="relative max-h-[85vh] w-full overflow-y-auto rounded-t-3xl border-t border-white/90 bg-white/95 px-4 pt-2 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-[0_-18px_50px_rgba(25,53,70,0.18)] backdrop-blur-xl"
+      >
+        <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-ink/15" aria-hidden="true" />
+        {children}
+      </div>
+    </div>,
+    document.body,
+  );
 }
 
 function ConnectorIcon({ connector }: { connector: Connector }) {
@@ -85,10 +126,16 @@ export function WalletButton() {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState("");
   const ref = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const small = useIsSmall();
 
   useEffect(() => {
     if (!open) return;
-    const close = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setOpen(false);
+    const close = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (ref.current?.contains(t) || panelRef.current?.contains(t)) return;
+      setOpen(false);
+    };
     const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
     document.addEventListener("mousedown", close);
     document.addEventListener("keydown", esc);
@@ -153,6 +200,75 @@ export function WalletButton() {
   const showDeepLinks = isMobile() && !hasInjected();
   const pendingId = isPending ? (variables?.connector as Connector | undefined)?.uid : undefined;
 
+  const panel = (
+    <>
+        <div className="px-2 pt-1 pb-2 text-sm font-semibold text-ink">Connect a wallet</div>
+        <div className="space-y-1">
+          {options.map(({ connector, hint }) => (
+            <button
+              key={connector.uid}
+              className="flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left transition hover:bg-ink/[0.05] disabled:opacity-50"
+              disabled={isPending}
+              onClick={() => {
+                setError("");
+                // WalletConnect and Coinbase open their own modal; close ours so it is not on top.
+                if (connector.type !== "injected") setOpen(false);
+                connect(
+                  { connector, chainId: robinhoodChain.id },
+                  {
+                    onSuccess: () => setOpen(false),
+                    onError: (e) => {
+                      setError(e.message.split("\n")[0] ?? "Connection failed");
+                      setOpen(true);
+                    },
+                  },
+                );
+              }}
+            >
+              <ConnectorIcon connector={connector} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-semibold text-ink">{connector.name}</span>
+                <span className="block text-[11px] text-mute">{pendingId === connector.uid ? "Check your wallet…" : hint}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+
+        {showDeepLinks && (
+          <div className="mt-2 border-t border-ink/[0.08] px-2 pt-3">
+            <div className="label mb-2">Open this page in a wallet app</div>
+            <div className="flex gap-2">
+              {deepLinks().map((l) => (
+                <a key={l.name} className="btn-outline flex-1 !px-3 !py-1.5 text-xs" href={l.href}>
+                  {l.name} ↗
+                </a>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {options.length === 0 && !showDeepLinks && (
+          <div className="px-2 pb-2 text-xs leading-relaxed text-mute">
+            No browser wallet detected. Install{" "}
+            <a className="font-semibold text-ocean" href="https://metamask.io/download/" target="_blank" rel="noreferrer">
+              MetaMask
+            </a>{" "}
+            or{" "}
+            <a className="font-semibold text-ocean" href="https://rabby.io/" target="_blank" rel="noreferrer">
+              Rabby
+            </a>
+            , then reload.
+          </div>
+        )}
+
+        {error && (
+          <div role="status" className="mt-2 rounded-xl bg-red-50/80 px-3 py-2 text-xs break-words text-red-800">
+            {error}
+          </div>
+        )}
+    </>
+  );
+
   return (
     <div className="relative" ref={ref}>
       <button
@@ -166,78 +282,21 @@ export function WalletButton() {
       >
         {isPending ? "Connecting…" : "Connect Wallet"}
       </button>
-      {open && (
-        <div
-          role="dialog"
-          aria-label="Connect a wallet"
-          className="absolute top-full right-0 z-50 mt-2 w-[min(20rem,calc(100vw-3rem))] rounded-2xl border border-white/90 bg-white/90 p-3 shadow-[0_18px_50px_rgba(25,53,70,0.16)] ring-1 ring-ink/[0.08] backdrop-blur-xl"
-        >
-          <div className="px-2 pt-1 pb-2 text-sm font-semibold text-ink">Connect a wallet</div>
-          <div className="space-y-1">
-            {options.map(({ connector, hint }) => (
-              <button
-                key={connector.uid}
-                className="flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left transition hover:bg-ink/[0.05] disabled:opacity-50"
-                disabled={isPending}
-                onClick={() => {
-                  setError("");
-                  // WalletConnect and Coinbase open their own modal; close ours so it is not on top.
-                  if (connector.type !== "injected") setOpen(false);
-                  connect(
-                    { connector, chainId: robinhoodChain.id },
-                    {
-                      onSuccess: () => setOpen(false),
-                      onError: (e) => {
-                        setError(e.message.split("\n")[0] ?? "Connection failed");
-                        setOpen(true);
-                      },
-                    },
-                  );
-                }}
-              >
-                <ConnectorIcon connector={connector} />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-semibold text-ink">{connector.name}</span>
-                  <span className="block text-[11px] text-mute">{pendingId === connector.uid ? "Check your wallet…" : hint}</span>
-                </span>
-              </button>
-            ))}
+      {open &&
+        (small ? (
+          <Sheet onClose={() => setOpen(false)} panelRef={panelRef}>
+            {panel}
+          </Sheet>
+        ) : (
+          <div
+            ref={panelRef}
+            role="dialog"
+            aria-label="Connect a wallet"
+            className="absolute top-full right-0 z-50 mt-2 w-80 rounded-2xl border border-white/90 bg-white/90 p-3 shadow-[0_18px_50px_rgba(25,53,70,0.16)] ring-1 ring-ink/[0.08] backdrop-blur-xl"
+          >
+            {panel}
           </div>
-
-          {showDeepLinks && (
-            <div className="mt-2 border-t border-ink/[0.08] px-2 pt-3">
-              <div className="label mb-2">Open this page in a wallet app</div>
-              <div className="flex gap-2">
-                {deepLinks().map((l) => (
-                  <a key={l.name} className="btn-outline flex-1 !px-3 !py-1.5 text-xs" href={l.href}>
-                    {l.name} ↗
-                  </a>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {options.length === 0 && !showDeepLinks && (
-            <div className="px-2 pb-2 text-xs leading-relaxed text-mute">
-              No browser wallet detected. Install{" "}
-              <a className="font-semibold text-ocean" href="https://metamask.io/download/" target="_blank" rel="noreferrer">
-                MetaMask
-              </a>{" "}
-              or{" "}
-              <a className="font-semibold text-ocean" href="https://rabby.io/" target="_blank" rel="noreferrer">
-                Rabby
-              </a>
-              , then reload.
-            </div>
-          )}
-
-          {error && (
-            <div role="status" className="mt-2 rounded-xl bg-red-50/80 px-3 py-2 text-xs break-words text-red-800">
-              {error}
-            </div>
-          )}
-        </div>
-      )}
+        ))}
     </div>
   );
 }

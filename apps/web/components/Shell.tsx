@@ -61,6 +61,14 @@ function NavPill({ path, className = "" }: { path: string; className?: string })
   );
 }
 
+function XLogo({ className = "" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className={className} fill="currentColor">
+      <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+    </svg>
+  );
+}
+
 export function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
   return (
@@ -73,7 +81,19 @@ export function Shell({ children }: { children: ReactNode }) {
               <span className="text-lg font-semibold tracking-[0.18em] text-ink">AZHAR</span>
             </Link>
             <NavPill path={path} className="hidden md:flex" />
-            <WalletButton />
+            <div className="flex items-center gap-1.5 sm:gap-2">
+              <a
+                href="https://x.com/azharxyz_"
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="AZHAR on X"
+                title="AZHAR on X"
+                className="grid size-9 place-items-center rounded-full text-ink/60 transition hover:bg-white/70 hover:text-ink"
+              >
+                <XLogo className="size-[15px]" />
+              </a>
+              <WalletButton />
+            </div>
           </div>
           <div className="-mx-6 mt-5 overflow-x-auto px-6 pb-2 md:hidden [scrollbar-width:none]">
             <NavPill path={path} className="w-max" />
