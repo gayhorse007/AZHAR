@@ -1,6 +1,7 @@
 export * from "./constants.js";
 export * from "./client.js";
 export * from "./vault.js";
+export * from "./activity.js";
 export * from "./tx.js";
 export * from "./texel.js";
 export * from "./latens.js";

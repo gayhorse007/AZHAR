@@ -32,6 +32,15 @@ export function age(unixSeconds: number | undefined): string {
   return `${Math.floor(s / 3600)}h ago`;
 }
 
+/** Compact relative time against a ticking `now`: "8s ago", "5m ago", "3h ago", "2d ago". */
+export function ago(unixSeconds: number, now: number): string {
+  const s = Math.max(0, now - unixSeconds);
+  if (s < 60) return `${s}s ago`;
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86_400) return `${Math.floor(s / 3600)}h ago`;
+  return `${Math.floor(s / 86_400)}d ago`;
+}
+
 export function short(addr: string): string {
   return `${addr.slice(0, 6)}…${addr.slice(-4)}`;
 }

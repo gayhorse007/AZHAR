@@ -4,7 +4,8 @@ import type { ApiConfig } from "./config.js";
 import { applyCors } from "./cors.js";
 import { HttpError, sendJson } from "./http.js";
 import { createPublicClient, http, type PublicClient } from "viem";
-import { robinhoodChain } from "@azhar/sdk";
+import { createActivityFeed, robinhoodChain, type ActivityFeed } from "@azhar/sdk";
+import { ACTIVITY_PATH, createActivityHandler } from "./activity.js";
 import { AGENT_PREFIX, DISCOVERY_PATHS, defaultAgentDeps, handleAgent, type AgentDeps } from "./agent.js";
 import { handleMcp } from "./mcp.js";
 import { LATENS_PREFIX, TEXEL_PREFIX, proxyLatens, proxyTexel, type FetchLike } from "./texel.js";
@@ -14,6 +15,8 @@ export interface AppOptions {
   fetchImpl?: FetchLike;
   /** SDK calls behind /api/v1 (tests inject stubs). Default: the SDK against RH_RPC_URL. */
   agentDeps?: AgentDeps;
+  /** Source of /api/transactions (tests inject a stub). Default: the SDK feed against RH_RPC_URL. */
+  activityFeed?: ActivityFeed;
   /** Access log sink; receives only method, route group, status and duration. */
   log?: (line: string) => void;
 }
@@ -40,6 +43,7 @@ function routeGroup(pathname: string): string {
   if (pathname === "/health") return "/health";
   if (pathname === "/mcp") return "/mcp";
   if (pathname === "/llms.txt") return "/llms.txt";
+  if (pathname === ACTIVITY_PATH) return ACTIVITY_PATH;
   if (DISCOVERY_PATHS.has(pathname)) return "/.well-known/x402";
   // Agent routes carry no secrets in the path, but keep logs to fixed groups anyway.
   if (pathname.startsWith(AGENT_PREFIX)) return pathname.startsWith("/api/v1/tx/") ? "/api/v1/tx/*" : pathname.startsWith("/api/v1/gpu/") ? "/api/v1/gpu/*" : "/api/v1/*";
@@ -57,6 +61,18 @@ export function createApp(config: ApiConfig, opts: AppOptions = {}): Server {
       publicClient: createPublicClient({ chain: robinhoodChain, transport: http(config.mcpEnv.rpcUrl) }) as PublicClient,
     });
 
+  const handleActivity = createActivityHandler(
+    opts.activityFeed ??
+      createActivityFeed({
+        vault: config.mcpEnv.vault,
+        // Batched: the first read needs one block per event for its timestamp.
+        publicClient: createPublicClient({
+          chain: robinhoodChain,
+          transport: http(config.mcpEnv.rpcUrl, { batch: { batchSize: 50 }, timeout: 15_000, retryCount: 1 }),
+        }) as PublicClient,
+      }),
+  );
+
   async function handle(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
     res.setHeader("X-Content-Type-Options", "nosniff");
     if (applyCors(req, res, config.allowedOrigins)) return;
@@ -73,6 +89,10 @@ export function createApp(config: ApiConfig, opts: AppOptions = {}): Server {
       if (text === null) throw new HttpError(404, "Not found");
       res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=300" });
       res.end(req.method === "HEAD" ? undefined : text);
+      return;
+    }
+    if (url.pathname === ACTIVITY_PATH) {
+      await handleActivity(req, res, url);
       return;
     }
     if (DISCOVERY_PATHS.has(url.pathname) || url.pathname.startsWith(AGENT_PREFIX)) {

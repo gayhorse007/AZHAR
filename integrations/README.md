@@ -4,7 +4,7 @@ Files that let AI agents and agent frameworks find and use AZHAR. Nothing here h
 each section lists the steps a human (`zyan`) takes to submit it.
 
 Everything is read-only by default. Integrations call the public agent API
-(`https://azharapi-production.up.railway.app`) and return unsigned transactions for the user's own wallet. Only the
+(`https://api.azhar.trade`) and return unsigned transactions for the user's own wallet. Only the
 local MCP server can sign, and only with `AGENT_PRIVATE_KEY` set, `confirm: true` on the call, and the amount within
 `AGENT_MAX_SPEND_USDG`. No file here asks for or stores a private key.
 
@@ -16,15 +16,15 @@ returned 404). From `packages/mcp`, run `pnpm publish --access public`. Use pnpm
 
 | File | What it is | Target |
 | --- | --- | --- |
-| [`apps/web/public/llms.txt`](../apps/web/public/llms.txt) | Short llms.txt: summary, endpoints, MCP setup, contracts, links | Crawlers and agents reading `https://azhar-chi.vercel.app/llms.txt`; also served by the API at `/llms.txt` |
-| [`apps/web/public/llms-full.txt`](../apps/web/public/llms-full.txt) | Full reference: request and response shapes, x402 flow, every MCP tool | `https://azhar-chi.vercel.app/llms-full.txt` |
+| [`apps/web/public/llms.txt`](../apps/web/public/llms.txt) | Short llms.txt: summary, endpoints, MCP setup, contracts, links | Crawlers and agents reading `https://www.azhar.trade/llms.txt`; also served by the API at `/llms.txt` |
+| [`apps/web/public/llms-full.txt`](../apps/web/public/llms-full.txt) | Full reference: request and response shapes, x402 flow, every MCP tool | `https://www.azhar.trade/llms-full.txt` |
 | [`packages/mcp/server.json`](../packages/mcp/server.json) | Official MCP Registry entry (`io.github.gayhorse007/azhar`): npm stdio package plus the remote Streamable HTTP endpoint | [registry.modelcontextprotocol.io](https://registry.modelcontextprotocol.io) |
 | [`packages/mcp/smithery.yaml`](../packages/mcp/smithery.yaml) | Smithery stdio start command and config schema (`RH_RPC_URL`, `CREDIT_VAULT`, `AGENT_MAX_SPEND_USDG`; no key field) | [smithery.ai](https://smithery.ai) |
 | [`eliza/`](eliza/) | ElizaOS plugin: list credits, quote, GPU offers, and unsigned mint, redeem and swap builders | ElizaOS projects; [elizaOS plugin registry](https://github.com/elizaos-plugins/registry) |
 | [`virtuals/azhar-game-tools.json`](virtuals/azhar-game-tools.json) | GAME tool manifest: worker plus functions, each mapped to one HTTP call | Virtuals GAME agents |
 | [`virtuals/src/index.ts`](virtuals/src/index.ts) | TypeScript wrapper: `callAzharTool()` and `createAzharWorker(game)` built from the manifest | Virtuals GAME SDK (`@virtuals-protocol/game`) |
 
-The live discovery manifest, `GET https://azharapi-production.up.railway.app/.well-known/x402`, already works for any
+The live discovery manifest, `GET https://api.azhar.trade/.well-known/x402`, already works for any
 x402-aware agent. It needs no submission.
 
 ## Submitting
@@ -32,7 +32,7 @@ x402-aware agent. It needs no submission.
 ### llms.txt
 
 Nothing to submit. Both files are deployed with the web app and the API. To be listed in llms.txt directories such
-as directory.llmstxt.cloud or llmstxt.site, submit `https://azhar-chi.vercel.app/llms.txt` through their forms.
+as directory.llmstxt.cloud or llmstxt.site, submit `https://www.azhar.trade/llms.txt` through their forms.
 
 ### Official MCP Registry
 

@@ -42,9 +42,9 @@ setLatensApiBase(API_URL ? `${API_URL}/api/latens` : undefined);
 /** WalletConnect Cloud project id (public). Unset: the WalletConnect option is hidden. */
 export const WALLETCONNECT_PROJECT_ID = process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID?.trim() || undefined;
 
-const SITE_URL = typeof window !== "undefined" ? window.location.origin : "https://azhar-chi.vercel.app";
+const SITE_URL = typeof window !== "undefined" ? window.location.origin : "https://www.azhar.trade";
 const APP_NAME = "AZHAR";
-const APP_ICON = "https://azhar-chi.vercel.app/icon.svg";
+const APP_ICON = "https://www.azhar.trade/icon.svg";
 
 const connectors: CreateConnectorFn[] = [injected()];
 if (WALLETCONNECT_PROJECT_ID) {

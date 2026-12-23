@@ -237,6 +237,7 @@ export function manifest(credits: Record<string, Address> | null, opts: Manifest
       { method: "GET", path: "/api/v1/vaults", description: "Live state of every credit vault" },
       { method: "GET", path: "/api/v1/quote", query: "action=mint|redeem|swap&sku=AION&amount=100[&direction=buy|sell]" },
       { method: "GET", path: "/api/v1/pol", description: "Protocol-owned liquidity and Uniswap v3 positions" },
+      { method: "GET", path: "/api/transactions", query: "[action=mint|redeem|gpu_spend|pol][&limit=50]", description: "Recent decoded vault activity, newest first" },
       { method: "GET", path: "/api/v1/gpu/offers", query: "provider=texel|latens&sku=AION" },
       { method: "POST", path: "/api/v1/tx/mint", body: "{ sku, usdgIn, recipient, slippageBps? }" },
       { method: "POST", path: "/api/v1/tx/redeem", body: "{ sku, credits, recipient, slippageBps?, vendor?: texel|latens }" },

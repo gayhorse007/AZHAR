@@ -340,7 +340,7 @@ describe("agent api", () => {
     expect(r.headers.get("access-control-allow-origin")).toBe(WEB);
     const text = await r.text();
     expect(text.startsWith("# AZHAR\n")).toBe(true);
-    expect(text).toContain("https://azharapi-production.up.railway.app/.well-known/x402");
+    expect(text).toContain("https://api.azhar.trade/.well-known/x402");
     expect(text).toContain(ADDRESSES.creditVault!);
     expect((await fetch(`${base}/llms.txt`, { method: "POST" })).status).toBe(405);
     expect(logs.some((l) => l.includes("/llms.txt 200"))).toBe(true);
@@ -353,8 +353,8 @@ describe("agent api", () => {
     const junk = (await (await fetch(`${base}/.well-known/x402`, { headers: { "x-forwarded-proto": "javascript" } })).json()) as Record<string, any>;
     expect(junk.mcp.url).toBe(`http://${host}/mcp`);
     expect(publicOrigin({ headers: { host: "evil.com/<script>" } })).toBeNull();
-    expect(publicOrigin({ headers: { host: "azharapi-production.up.railway.app", "x-forwarded-proto": "https, http" } })).toBe(
-      "https://azharapi-production.up.railway.app",
+    expect(publicOrigin({ headers: { host: "api.azhar.trade", "x-forwarded-proto": "https, http" } })).toBe(
+      "https://api.azhar.trade",
     );
     expect(publicOrigin({ headers: {} })).toBeNull();
   });

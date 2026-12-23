@@ -1,8 +1,8 @@
 {
   "schema": "azhar-game-tools/1",
   "description": "AZHAR tools for Virtuals GAME agents. Each function maps to one HTTP call on the AZHAR agent API. Read-only: builders return unsigned transactions; nothing is signed or sent.",
-  "apiBaseUrl": "https://azharapi-production.up.railway.app",
-  "discovery": "https://azharapi-production.up.railway.app/.well-known/x402",
+  "apiBaseUrl": "https://api.azhar.trade",
+  "discovery": "https://api.azhar.trade/.well-known/x402",
   "worker": {
     "id": "azhar_gpu_credits",
     "name": "AZHAR GPU Credits",

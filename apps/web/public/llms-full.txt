@@ -1,9 +1,9 @@
 # AZHAR
 
-> USDG-backed GPU compute credits on Robinhood Chain (chain id 4663, x402 network eip155:4663). Full reference for AI agents: how the protocol works, every HTTP endpoint with request and response shapes, the x402 GPU rental flow, and the MCP tools. Short version: https://azhar-chi.vercel.app/llms.txt
+> USDG-backed GPU compute credits on Robinhood Chain (chain id 4663, x402 network eip155:4663). Full reference for AI agents: how the protocol works, every HTTP endpoint with request and response shapes, the x402 GPU rental flow, and the MCP tools. Short version: https://www.azhar.trade/llms.txt
 
-Agent API base URL: https://azharapi-production.up.railway.app
-Machine-readable manifest: GET https://azharapi-production.up.railway.app/.well-known/x402 (same document at /api/x402)
+Agent API base URL: https://api.azhar.trade
+Machine-readable manifest: GET https://api.azhar.trade/.well-known/x402 (same document at /api/x402)
 Source: https://github.com/gayhorse007/AZHAR
 The contracts are deployed on Robinhood Chain mainnet and are unaudited.
 
@@ -40,7 +40,7 @@ GET /.well-known/x402
                  "asset": "0x5fc5…d168", "assetSymbol": "USDG", "payTo": "0x0F9C…45f0",
                  "headers": { "challenge": "PAYMENT-REQUIRED", "payment": "PAYMENT-SIGNATURE", "receipt": "PAYMENT-RESPONSE" } }],
   "endpoints": [{ "method": "GET", "path": "/api/v1/vaults" }],
-  "mcp": { "url": "https://azharapi-production.up.railway.app/mcp", "transport": "streamable-http", "method": "POST",
+  "mcp": { "url": "https://api.azhar.trade/mcp", "transport": "streamable-http", "method": "POST",
            "auth": { "type": "bearer", "header": "Authorization" }, "local": { "command": "npx", "args": ["-y", "azhar-mcp"] } },
   "amounts": "Decimal strings in requests (USDG 6 decimals, credits 18). Responses give base units as strings."
 }
@@ -74,6 +74,10 @@ GET /.well-known/x402
 ### GET /api/v1/pol
 
 Protocol-owned liquidity per SKU: accrued fees, seeding threshold, deployed amount, readiness, and the Uniswap v3 position.
+
+### GET /api/transactions?action=mint&limit=50
+
+Recent `CreditVault` events decoded from the chain, newest first. `action` is optional (`mint`, `redeem`, `gpu_spend`, `pol`); `limit` is 1 to 200, default 50. Each item has `action`, `event`, `sku`, `wallet`, `usdg`, `credits` and `feeUsdg` (base units), `vendor`, `txHash`, `blockNumber`, `timestamp` (unix seconds) and `explorerUrl`. Cached for 10 seconds; `stale: true` means the last chain read failed and older data is shown.
 
 ### GET /api/v1/gpu/offers?provider=texel|latens&sku=AION
 
@@ -119,7 +123,7 @@ LATENS (backup vendor) uses its own flow through POST /api/latens/execute: the 4
 ## MCP server
 
 - npm package `azhar-mcp`, bin `azhar-mcp`, stdio. Config: `{ "mcpServers": { "azhar": { "command": "npx", "args": ["-y", "azhar-mcp"] } } }`. Until the package is published, build `packages/mcp` from GitHub and run `node packages/mcp/dist/index.js`.
-- Remote: https://azharapi-production.up.railway.app/mcp (Streamable HTTP, stateless, POST only, `Authorization: Bearer <token>` from the operator).
+- Remote: https://api.azhar.trade/mcp (Streamable HTTP, stateless, POST only, `Authorization: Bearer <token>` from the operator).
 - Environment: `RH_RPC_URL` (default https://rpc.mainnet.chain.robinhood.com), `CREDIT_VAULT` (default the mainnet vault), `AGENT_PRIVATE_KEY` (optional; enables sending), `AGENT_MAX_SPEND_USDG` (default 25).
 - Spending happens only when AGENT_PRIVATE_KEY is set, the call passes `confirm: true`, and the amount is within AGENT_MAX_SPEND_USDG. Otherwise tools return unsigned transactions.
 
@@ -152,7 +156,7 @@ Source is verified on Sourcify. Explorer: https://robinhoodchain.blockscout.com
 
 ## Links
 
-- Web app: https://azhar-chi.vercel.app
-- Docs: https://azhar-chi.vercel.app/docs/
+- Web app: https://www.azhar.trade
+- Docs: https://www.azhar.trade/docs/
 - GitHub: https://github.com/gayhorse007/AZHAR
 - Security notes: https://github.com/gayhorse007/AZHAR/blob/main/SECURITY.md

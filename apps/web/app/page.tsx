@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { SKUS, type VaultState } from "@azhar/sdk";
+import { RecentActivity } from "@/components/Activity";
 import { Stat } from "@/components/Shell";
 import { SkuIcon } from "@/components/SkuIcon";
 import { useVaultStates } from "@/lib/hooks";
@@ -165,6 +166,7 @@ export default function Dashboard() {
 
       <div className="relative isolate">
         <div className="glow" />
+        <RecentActivity />
         <div className="grid gap-6 md:grid-cols-2">
           {isLoading && !data
             ? SKUS.map((s) => <SkeletonCard key={s.symbol} />)

@@ -8,7 +8,7 @@
     "subfolder": "packages/mcp"
   },
   "version": "0.1.0",
-  "websiteUrl": "https://azhar-chi.vercel.app",
+  "websiteUrl": "https://www.azhar.trade",
   "packages": [
     {
       "registryType": "npm",
@@ -56,7 +56,7 @@
   "remotes": [
     {
       "type": "streamable-http",
-      "url": "https://azharapi-production.up.railway.app/mcp",
+      "url": "https://api.azhar.trade/mcp",
       "headers": [
         {
           "name": "Authorization",

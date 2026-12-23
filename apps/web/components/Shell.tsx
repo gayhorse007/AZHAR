@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { VAULT } from "@/lib/config";
 import { TokenAddress } from "@/components/TokenAddress";
 import { WalletButton } from "@/components/WalletButton";
@@ -12,6 +12,7 @@ const NAV = [
   { href: "/mint/", label: "Trade" },
   { href: "/gpu/", label: "GPU" },
   { href: "/liquidity/", label: "POL" },
+  { href: "/activity/", label: "Activity" },
   { href: "/docs/", label: "Docs" },
 ];
 
@@ -72,6 +73,13 @@ function XLogo({ className = "" }: { className?: string }) {
 
 export function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
+  const tabs = useRef<HTMLDivElement>(null);
+  // On narrow screens the nav scrolls sideways: keep the current page's tab in view.
+  useEffect(() => {
+    const box = tabs.current;
+    const active = box?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (box && active) box.scrollLeft += active.getBoundingClientRect().left - (box.clientWidth - active.offsetWidth) / 2;
+  }, [path]);
   return (
     <div className="relative min-h-screen overflow-x-clip">
       <div className="relative z-10 mx-auto flex min-h-screen max-w-6xl flex-col px-6 sm:px-10">
@@ -81,7 +89,7 @@ export function Shell({ children }: { children: ReactNode }) {
               <Mark className="size-7" />
               <span className="text-lg font-semibold tracking-[0.18em] text-ink">AZHAR</span>
             </Link>
-            <NavPill path={path} className="hidden md:flex" />
+            <NavPill path={path} className="hidden lg:flex" />
             <div className="flex items-center gap-1.5 sm:gap-2">
               <a
                 href="https://x.com/azharxyz_"
@@ -96,7 +104,7 @@ export function Shell({ children }: { children: ReactNode }) {
               <WalletButton />
             </div>
           </div>
-          <div className="-mx-6 mt-5 overflow-x-auto px-6 pb-2 md:hidden [scrollbar-width:none]">
+          <div ref={tabs} className="-mx-6 mt-5 overflow-x-auto px-6 pb-2 lg:hidden [scrollbar-width:none]">
             <NavPill path={path} className="w-max" />
           </div>
         </header>

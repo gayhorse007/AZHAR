@@ -298,7 +298,7 @@ tools locally with `npx -y azhar-mcp` (see "Quick start for agents" in README.md
 `Authorization: Bearer <MCP_AUTH_TOKEN>`. Example client config:
 
 ```json
-{ "mcpServers": { "azhar": { "url": "https://azharapi-production.up.railway.app/mcp",
+{ "mcpServers": { "azhar": { "url": "https://api.azhar.trade/mcp",
   "headers": { "Authorization": "Bearer <MCP_AUTH_TOKEN>" } } } }
 ```
 

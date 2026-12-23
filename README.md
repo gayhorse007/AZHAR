@@ -20,7 +20,7 @@ Owner: `zyan`. **The contracts are deployed on Robinhood Chain mainnet and are u
 **1. Discover.** One GET returns the chain, contracts, payment schemes, every agent endpoint and the MCP URL:
 
 ```sh
-curl -s https://azharapi-production.up.railway.app/.well-known/x402
+curl -s https://api.azhar.trade/.well-known/x402
 ```
 
 **2. Local MCP over stdio (one line).** Read-only by default: tools return unsigned transactions for your own wallet.
@@ -36,7 +36,7 @@ curl -s https://azharapi-production.up.railway.app/.well-known/x402
 bearer token from the operator:
 
 ```json
-{ "mcpServers": { "azhar": { "url": "https://azharapi-production.up.railway.app/mcp",
+{ "mcpServers": { "azhar": { "url": "https://api.azhar.trade/mcp",
   "headers": { "Authorization": "Bearer <MCP_AUTH_TOKEN>" } } } }
 ```
 
@@ -174,9 +174,11 @@ The tools are `list_credits`, `get_credit_quote`, `list_gpu_offers`, `prepare_mi
 
 ## Web app
 
-`apps/web` is a static export (`output: "export"`) with five pages: Dashboard, Mint / Redeem, Redeem for GPU, Liquidity / POL, and Docs. It reads the chain through the connected wallet's RPC or the public RPC, and every write is signed by the user's wallet. Set `NEXT_PUBLIC_CREDIT_VAULT` before `next build`.
+`apps/web` is a static export (`output: "export"`) with six pages: Dashboard, Mint / Redeem, Redeem for GPU, Liquidity / POL, Activity, and Docs. It reads the chain through the connected wallet's RPC or the public RPC, and every write is signed by the user's wallet. Set `NEXT_PUBLIC_CREDIT_VAULT` before `next build`.
 
-Live site: https://gayhorse007.github.io/AZHAR/ (GitHub Pages, deployed by `.github/workflows/pages.yml` on every push that touches the web app or SDK). For a sub-path host set `PAGES_BASE_PATH` (for example `/AZHAR`) at build time. `scripts/flatten-segments.mjs` runs after `next build` so plain static hosts serve the prefetch files that in-app navigation requests.
+The Activity page and the dashboard strip show decoded `CreditVault` events (mints, redemptions, GPU spends, POL) and refresh every 25 seconds. A static export has no server routes, so the cached `GET /api/transactions` route lives in `apps/api`; without `NEXT_PUBLIC_API_URL` the page reads the public RPC directly. Both use `createActivityFeed` from the SDK.
+
+Live site: https://www.azhar.trade (Vercel), with the API at https://api.azhar.trade (Railway). Mirror: https://gayhorse007.github.io/AZHAR/ (GitHub Pages, deployed by `.github/workflows/pages.yml` on every push that touches the web app or SDK). For a sub-path host set `PAGES_BASE_PATH` (for example `/AZHAR`) at build time. `scripts/flatten-segments.mjs` runs after `next build` so plain static hosts serve the prefetch files that in-app navigation requests.
 
 ## Deployment
 

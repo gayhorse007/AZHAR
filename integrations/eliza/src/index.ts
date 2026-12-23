@@ -5,13 +5,13 @@
  * `{ chainId, to, data, value, steps[] }` for the user's own wallet to sign.
  *
  * Settings (runtime.getSetting or process.env):
- *   AZHAR_API_URL  default https://azharapi-production.up.railway.app
+ *   AZHAR_API_URL  default https://api.azhar.trade
  *
  * The types below mirror the parts of @elizaos/core's Plugin and Action interfaces this plugin uses, so the file
  * compiles without the package installed; in an Eliza project the objects are passed to the real runtime unchanged.
  */
 
-export const DEFAULT_API_URL = "https://azharapi-production.up.railway.app";
+export const DEFAULT_API_URL = "https://api.azhar.trade";
 export const SKUS = ["AION", "KYRO", "ORBI", "LUMA"] as const;
 export type Sku = (typeof SKUS)[number];
 
