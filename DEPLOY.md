@@ -267,6 +267,7 @@ Deploy the API first, so you know its URL when you configure the web app.
    | `RH_RPC_URL` | `https://rpc.mainnet.chain.robinhood.com` |
    | `MCP_AUTH_TOKEN` | A random secret of at least 24 characters. Generate one with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. Without it, `/mcp` is open to anyone (it still only returns unsigned transactions). |
    | `CREDIT_VAULT` | Optional. Defaults to `0xD5F976509AcB64369BC42Fbc23Cde0965D045458`. |
+   | `ATTESTA_VERIFIER_ENABLED` | Leave unset (off). See [Attesta verification](#attesta-verification-off-by-default). |
 
    Do **not** set `PORT`: Railway provides it. Do **not** set `AGENT_PRIVATE_KEY`; the server refuses to start with a
    key unless `ALLOW_REMOTE_SIGNING=true` and `MCP_AUTH_TOKEN` are also set, and even then only use a dedicated agent
@@ -327,6 +328,7 @@ tools locally with `npx -y azhar-mcp` (see "Quick start for agents" in README.md
    | `NEXT_PUBLIC_CREDIT_VAULT` | Optional. Defaults to the mainnet vault. |
    | `NEXT_PUBLIC_AZHAR_TOKEN` | Optional. $AZHAR token address shown in the footer. Defaults to `AZHAR_TOKEN` in `apps/web/lib/config.ts`. |
    | `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` | Optional. A WalletConnect Cloud project id ([cloud.reown.com](https://cloud.reown.com)); add your site origin to the project's allowed domains. Unset hides the WalletConnect option; browser wallets and Coinbase Wallet still work. |
+   | `NEXT_PUBLIC_ATTESTA_VERIFIER_ENABLED` | Leave unset (off). See [Attesta verification](#attesta-verification-off-by-default). |
 
    Do **not** set `PAGES_BASE_PATH` on Vercel; it is only for the GitHub Pages sub-path build.
 3. **Deploy**, then note the production domain (e.g. `https://azhar.vercel.app`).
@@ -368,3 +370,32 @@ tools locally with `npx -y azhar-mcp` (see "Quick start for agents" in README.md
 - **`PoolPriceDeviation` on `seedPol`**: the pool has liquidity and its price is more than 1% from backing. Wait
   for arbitrage, or have the owner raise `maxPoolDeviationBps` (max 10%).
 - **Path too long errors on Windows**: clone the repo into a short folder such as `C:\src\azhar`.
+
+## Attesta verification (off by default)
+
+Read-only GPU rental verdicts from Attesta's `AttestaRegistry` (`0xB2c9002fC057d5A7499b7402dB18DB44440b73C0`). While off,
+AZHAR never contacts Attesta: `/api/v1/verifications` answers 503, offers are unchanged, the MCP tools are not registered
+and Activity shows no pills. Attesta's GPU marketplace is not used at all.
+
+Neither of the values below exists yet, so leave both blank. Until they do, "Unverified" and `verification: null` are correct.
+
+| Variable | Where | Value |
+| --- | --- | --- |
+| `NEXT_PUBLIC_ATTESTA_MARKET_ID` | Vercel | The id returned by `registerMarketplace(key)` on the registry. Ids start at 1, in order of registration. |
+| `ATTESTA_PROVIDER_TEXEL`, `ATTESTA_PROVIDER_LATENS` | Railway | The agent address each vendor registers its node with, under AZHAR's marketplace id. Get it from the vendor and check it with `nodeOf(nodeIdx)`. |
+
+Order of steps (from Attesta, 2026-12-23):
+
+1. Register the marketplace. It takes a 3,000,000 ATTESTA deposit, approved to the fees contract
+   (`0x3F46c7Ab4bf94312e0b6223a1764c36078AcDE6A`) first, and refundable on deregistering after 30 days with no open job.
+2. Top up ATTESTA credit. Plan for 2,000 ATTESTA per job; the subsidy vault is empty.
+3. Texel and LATENS register their nodes under that id.
+4. Fill in the variables, set `ATTESTA_VERIFIER_ENABLED=true` on Railway and
+   `NEXT_PUBLIC_ATTESTA_VERIFIER_ENABLED=true` on Vercel, and redeploy both.
+
+**Not built:** AZHAR only reads verdicts. Something must also call `registerJob` for each rental, signed by the marketplace
+key and paid from the ATTESTA credit. The API holds no keys by design, so that needs a separate service and a decision.
+
+Job ids: `jobId` is the bytes32 `orderRef` in the vault's `RedeemedToVendor` event, **used as is**. It is already
+`keccak256(utf8(label))`; hashing it again gives a key that never matches. Use segment 0, the redeeming wallet as buyer, and
+`validated: false` (there are no active validators). Only H100 (AION) and H200 (KYRO) can be verified.

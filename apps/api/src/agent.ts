@@ -2,11 +2,15 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { formatUnits, isAddress, parseUnits, type Address } from "viem";
 import {
   ADDRESSES,
+  ATTESTA_REGISTRY,
+  AttestaError,
   CHAIN_ID,
   SKUS,
   TEXEL_MAX_MINUTES,
   TEXEL_MIN_MINUTES,
   X402_NETWORK,
+  attestaGpu,
+  attestaTxUrl,
   buildApproveCredit,
   buildApproveUsdg,
   buildCollectPolFees,
@@ -17,19 +21,24 @@ import {
   buildSwap,
   getSku,
   getVaultState,
+  isAttestaVerdictId,
   listLatensOffersForSku,
   listTexelGpusForSku,
-  orderRef,
+  newOrderRef,
   quoteMint,
   quoteRedeem,
   robinhoodChain,
+  summarizeProviderTrust,
   texelX402RatePerHour,
   withSlippage,
+  type AttestaTrustSummary,
+  type AttestaVerifier,
   type SdkConfig,
   type SkuSymbol,
   type UnsignedTx,
   type VaultState,
 } from "@azhar/sdk";
+import type { AttestaProviders } from "./config.js";
 import { HttpError, readBody, sendJson } from "./http.js";
 import { TEXEL_PAYMENT_HEADERS, relay, type FetchLike } from "./texel.js";
 
@@ -192,6 +201,8 @@ export interface ManifestOptions {
   origin?: string | null;
   /** True when /mcp requires a bearer token. Only this flag is published, never the token. */
   mcpAuthRequired?: boolean;
+  /** True lists the Attesta verification routes. */
+  verifications?: boolean;
 }
 
 export function manifest(credits: Record<string, Address> | null, opts: ManifestOptions = {}) {
@@ -240,6 +251,12 @@ export function manifest(credits: Record<string, Address> | null, opts: Manifest
       { method: "GET", path: "/api/v1/pol", description: "Protocol-owned liquidity and Uniswap v3 positions" },
       { method: "GET", path: "/api/transactions", query: "[action=mint|redeem|gpu_spend|pol][&limit=50]", description: "Recent decoded vault activity, newest first" },
       { method: "GET", path: "/api/v1/gpu/offers", query: "provider=texel|latens&sku=AION" },
+      ...(opts.verifications
+        ? [
+            { method: "GET", path: "/api/v1/verifications", query: "[provider=texel|latens|0x...][&gpu=H100][&limit=20]", description: "Recent GPU rental verdicts from Attesta's onchain verifier" },
+            { method: "GET", path: "/api/v1/verifications/:id", description: "One Attesta verdict by job id or 0x job key" },
+          ]
+        : []),
       { method: "POST", path: "/api/v1/tx/mint", body: "{ sku, usdgIn, recipient, slippageBps? }" },
       { method: "POST", path: "/api/v1/tx/redeem", body: "{ sku, credits, recipient, slippageBps?, vendor?: texel|latens }" },
       { method: "POST", path: "/api/v1/tx/swap", body: "{ sku, direction: buy|sell, amountIn, recipient, slippageBps? }" },
@@ -329,6 +346,14 @@ export interface GpuOffer {
   pricePerHourUsd: number;
   region?: string | null;
   source?: string | null;
+  /** Only while the Attesta verifier is enabled: the vendor's record for this GPU, or null when there is none. */
+  verification?: OfferVerification | null;
+}
+
+export interface OfferVerification {
+  source: "attesta";
+  registry: Address;
+  summary: AttestaTrustSummary;
 }
 
 function latensOffers(raw: unknown): GpuOffer[] {
@@ -358,12 +383,10 @@ function latensOffers(raw: unknown): GpuOffer[] {
   return out.sort((a, b) => a.pricePerHourUsd - b.pricePerHourUsd);
 }
 
-async function getOffers(url: URL, deps: AgentDeps, res: ServerResponse) {
-  const s = sku(url.searchParams.get("sku"));
-  const provider = url.searchParams.get("provider") ?? "texel";
+async function vendorOffers(provider: "texel" | "latens", s: SkuSymbol, deps: AgentDeps): Promise<GpuOffer[]> {
   if (provider === "texel") {
     const gpus = await deps.listTexelGpusForSku(s);
-    const offers: GpuOffer[] = gpus.map((g) => ({
+    return gpus.map((g) => ({
       provider: "texel",
       id: g.id,
       name: g.name,
@@ -373,13 +396,105 @@ async function getOffers(url: URL, deps: AgentDeps, res: ServerResponse) {
       available: g.open,
       pricePerHourUsd: Number(formatUnits(texelX402RatePerHour(g.rateCreditsPerHour), 6)),
     }));
-    return send(res, 200, { provider, sku: s, rent: "POST /api/v1/gpu/rent", offers });
   }
-  if (provider === "latens") {
-    const offers = latensOffers(await deps.listLatensOffersForSku(s, { limit: 10, available_only: true }));
-    return send(res, 200, { provider, sku: s, rent: "POST /api/latens/execute", offers });
+  return latensOffers(await deps.listLatensOffersForSku(s, { limit: 10, available_only: true }));
+}
+
+/** Attesta access for the routes below; undefined while ATTESTA_VERIFIER_ENABLED is not "true". */
+export interface AttestaContext {
+  verifier: AttestaVerifier;
+  providers: AttestaProviders;
+}
+
+/** How long a ready offer list waits for Attesta. A slower answer still fills the cache for the next request. */
+const VERIFICATION_GRACE_MS = 250;
+
+/**
+ * The vendor's Attesta record on this credit's GPU. Null when the vendor has no configured node address or no verdict:
+ * verdicts about other providers are never shown as if they were about this vendor.
+ */
+async function vendorVerification(attesta: AttestaContext, vendor: "texel" | "latens", s: SkuSymbol): Promise<OfferVerification | null> {
+  const provider = attesta.providers[vendor];
+  const gpu = attestaGpu(s);
+  if (!provider || !gpu) return null;
+  const verdicts = await attesta.verifier.listAttestaVerdicts({ provider, limit: 100 });
+  const summary = summarizeProviderTrust(verdicts.filter((v) => v.gpu === gpu));
+  return summary && { source: "attesta", registry: ATTESTA_REGISTRY, summary };
+}
+
+async function getOffers(url: URL, deps: AgentDeps, res: ServerResponse, attesta?: AttestaContext) {
+  const s = sku(url.searchParams.get("sku"));
+  const provider = url.searchParams.get("provider") ?? "texel";
+  if (provider !== "texel" && provider !== "latens") throw new HttpError(400, "provider must be texel or latens");
+  const rent = provider === "texel" ? "POST /api/v1/gpu/rent" : "POST /api/latens/execute";
+  const pending = vendorOffers(provider, s, deps);
+  if (!attesta) return send(res, 200, { provider, sku: s, rent, offers: await pending });
+
+  const grace = pending.then(() => new Promise<null>((r) => setTimeout(r, VERIFICATION_GRACE_MS, null)));
+  const [offers, checked] = await Promise.allSettled([pending, Promise.race([vendorVerification(attesta, provider, s), grace])]);
+  if (offers.status === "rejected") throw offers.reason;
+  const verification = checked.status === "fulfilled" ? checked.value : null;
+  return send(res, 200, { provider, sku: s, rent, offers: offers.value.map((o) => ({ ...o, verification })) });
+}
+
+// ---------------------------------------------------------------- Attesta verifications (off by default)
+
+const UNAVAILABLE = "attesta unavailable";
+
+async function getVerifications(url: URL, attesta: AttestaContext, res: ServerResponse) {
+  const name = url.searchParams.get("provider") || undefined;
+  const provider = name === "texel" || name === "latens" ? attesta.providers[name] : name;
+  if (name && (!provider || !isAddress(provider))) {
+    throw new HttpError(400, "provider must be the 0x address of an Attesta node agent (or a vendor this server has one configured for)");
   }
-  throw new HttpError(400, "provider must be texel or latens");
+  const gpu = url.searchParams.get("gpu") || undefined;
+  if (gpu && !/^[A-Za-z0-9]{1,20}$/.test(gpu)) throw new HttpError(400, "gpu must be an Attesta product, e.g. H100");
+  const limit = Number(url.searchParams.get("limit") || 20);
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new HttpError(400, "limit must be an integer in 1..100");
+
+  const [list, config] = await Promise.allSettled([
+    attesta.verifier.listAttestaVerdicts({ provider: provider as Address | undefined, gpu, limit }),
+    attesta.verifier.getAttestaVerifierConfig(),
+  ]);
+  if (list.status === "rejected") {
+    if (list.reason instanceof AttestaError && list.reason.status) throw new HttpError(400, list.reason.message);
+    return send(res, 200, { enabled: true, verdicts: [], error: UNAVAILABLE });
+  }
+  return send(res, 200, {
+    enabled: true,
+    source: "attesta",
+    chainId: CHAIN_ID,
+    registry: ATTESTA_REGISTRY,
+    summary: summarizeProviderTrust(list.value),
+    verifier: config.status === "fulfilled" ? config.value : null,
+    verdicts: list.value.map((v) => ({ ...v, explorerUrl: attestaTxUrl(v.tx_hash) })),
+  });
+}
+
+async function getVerification(id: string, attesta: AttestaContext, res: ServerResponse) {
+  if (!isAttestaVerdictId(id)) throw new HttpError(400, "id must be an Attesta job id (job_...) or a 0x job key");
+  try {
+    const verdict = await attesta.verifier.getAttestaVerdict(id);
+    const { provider, buyer } = verdict.reports;
+    const links = {
+      registered: verdict.registered_tx,
+      providerCommit: provider.commit_tx,
+      providerReveal: provider.reveal_tx,
+      buyerCommit: buyer.commit_tx,
+      buyerReveal: buyer.reveal_tx,
+      finalized: verdict.result?.tx_hash ?? null,
+    };
+    return send(res, 200, {
+      enabled: true,
+      source: "attesta",
+      registry: ATTESTA_REGISTRY,
+      verdict,
+      explorer: Object.fromEntries(Object.entries(links).map(([k, tx]) => [k, tx && attestaTxUrl(tx)])),
+    });
+  } catch (e) {
+    if (e instanceof AttestaError && e.status) return send(res, e.status, { enabled: true, verdict: null, error: e.message });
+    return send(res, 200, { enabled: true, verdict: null, error: UNAVAILABLE });
+  }
 }
 
 // ---------------------------------------------------------------- transaction builders
@@ -419,7 +534,7 @@ async function txRedeem(body: Record<string, unknown>, deps: AgentDeps, res: Ser
         shares,
         minUsdgOut,
         vendor: vendor === "texel" ? ADDRESSES.texelCredits : ADDRESSES.latensEscrow,
-        orderRef: orderRef(`${vendor}:agent:${Date.now()}`),
+        orderRef: newOrderRef(`${vendor}:agent`),
       },
       deps.sdk,
     );
@@ -508,14 +623,14 @@ export async function handleAgent(
   deps: AgentDeps,
   texelUpstream: string,
   fetchImpl?: FetchLike,
-  opts: { mcpAuthRequired?: boolean } = {},
+  opts: { mcpAuthRequired?: boolean; attesta?: AttestaContext } = {},
 ): Promise<void> {
   const method = req.method ?? "GET";
   const path = url.pathname;
 
   if (DISCOVERY_PATHS.has(path)) {
     if (method !== "GET") throw new HttpError(405, "Method not allowed");
-    return send(res, 200, manifest(await creditAddresses(deps), { origin: publicOrigin(req), mcpAuthRequired: opts.mcpAuthRequired }));
+    return send(res, 200, manifest(await creditAddresses(deps), { origin: publicOrigin(req), mcpAuthRequired: opts.mcpAuthRequired, verifications: Boolean(opts.attesta) }));
   }
 
   const route = path.slice(AGENT_PREFIX.length).replace(/\/+$/, "");
@@ -535,7 +650,11 @@ export async function handleAgent(
       });
     }
     if (route === "quote") return getQuote(url, deps, res);
-    if (route === "gpu/offers") return getOffers(url, deps, res);
+    if (route === "gpu/offers") return getOffers(url, deps, res, opts.attesta);
+    if (route === "verifications" || route.startsWith("verifications/")) {
+      if (!opts.attesta) return send(res, 503, { enabled: false, error: "Attesta verifier is disabled" });
+      return route === "verifications" ? getVerifications(url, opts.attesta, res) : getVerification(route.slice("verifications/".length), opts.attesta, res);
+    }
     if (route.startsWith("tx/") || route === "gpu/rent") throw new HttpError(405, "Use POST");
     throw new HttpError(404, "Not found");
   }

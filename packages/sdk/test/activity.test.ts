@@ -54,6 +54,8 @@ describe("activity feed", () => {
     expect(items.map((i) => i.action)).toEqual(["pol", "pol", "gpu_spend", "gpu_spend", "redeem", "mint"]);
     expect(items[0]).toMatchObject({ sku: "LUMA", wallet: SENDER, usdg: "13", credits: "14", feeUsdg: null });
     expect(items[2]!.vendor).toEqual({ address: USER, name: null });
+    expect(items[2]!.orderRef).toBe(`0x${"0".repeat(64)}`);
+    expect(items.at(-1)!.orderRef).toBeNull();
     expect(items[3]!.vendor!.name).toBe("Texel");
     expect(items[4]).toMatchObject({ sku: "KYRO", usdg: "259350", feeUsdg: "650" });
     expect(items[5]).toMatchObject({ sku: "AION", wallet: USER, usdg: "1000000", credits: "400000000000000000", timestamp: (B + 1) * 10 });

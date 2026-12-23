@@ -38,6 +38,7 @@ Use a dedicated wallet holding only what the agent may spend. The key stays on y
 | `CREDIT_VAULT` | `0xD5F976509AcB64369BC42Fbc23Cde0965D045458` | CreditVault address |
 | `AGENT_PRIVATE_KEY` | unset | Enables sending. Unset: unsigned transactions only. |
 | `AGENT_MAX_SPEND_USDG` | `25` | Per-call spend cap when sending is enabled |
+| `ATTESTA_VERIFIER_ENABLED` | `false` | Exactly `true` adds two read-only tools, `check_gpu_verdict` and `list_gpu_verdicts` (Attesta onchain verdicts) |
 
 ## Tools
 

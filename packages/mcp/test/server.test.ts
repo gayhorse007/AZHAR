@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import { decodeFunctionData, encodeFunctionResult } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { SpendError, assertSpendAllowed, createServer, readEnv, SERVER_INSTRUCTIONS } from "../src/server.js";
-import { ADDRESSES, creditVaultAbi } from "@azhar/sdk";
+import { ADDRESSES, createAttestaVerifier, creditVaultAbi } from "@azhar/sdk";
 
 const VAULT = "0x00000000000000000000000000000000000000aa";
 const USER = "0x00000000000000000000000000000000000000bb";
@@ -42,6 +42,30 @@ describe("mcp server", () => {
     expect(SERVER_INSTRUCTIONS).toMatch(/user's own wallet/);
     expect(SERVER_INSTRUCTIONS).toMatch(/pays the GPU vendor itself/);
     expect(SERVER_INSTRUCTIONS).toMatch(/confirm=true/);
+  });
+
+  it("adds the read-only Attesta tools only when ATTESTA_VERIFIER_ENABLED is exactly true", async () => {
+    for (const value of [undefined, "", "false", "1", "TRUE"]) expect(readEnv({ ATTESTA_VERIFIER_ENABLED: value }).attesta).toBeUndefined();
+    const on = readEnv({ ATTESTA_VERIFIER_ENABLED: "true" });
+    expect(on.attesta).toBeDefined();
+    const urls: string[] = [];
+    const attesta = createAttestaVerifier({
+      fetchImpl: async (url) => {
+        urls.push(url);
+        return Response.json({ chain_id: 4663, registry: "0xB2c9002fC057d5A7499b7402dB18DB44440b73C0", count: 0, verdicts: [] });
+      },
+    });
+    const client = await connect({ ...on, attesta });
+    const tools = (await client.listTools()).tools;
+    expect(tools).toHaveLength(12);
+    for (const name of ["check_gpu_verdict", "list_gpu_verdicts"]) {
+      expect(tools.find((t) => t.name === name)!.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
+    }
+    const res = await client.callTool({ name: "list_gpu_verdicts", arguments: { gpu: "h100" } });
+    expect(JSON.parse((res.content as { text: string }[])[0]!.text)).toMatchObject({ summary: null, verdicts: [] });
+    expect(urls).toEqual(["https://api.attestagpu.xyz/v1/verdicts?limit=20&gpu=H100"]);
+    expect((await client.callTool({ name: "check_gpu_verdict", arguments: { id: "../config" } })).isError).toBe(true);
+    expect(urls).toHaveLength(1);
   });
 
   it("returns unsigned seedPol without a key", { timeout: 20_000 }, async () => {

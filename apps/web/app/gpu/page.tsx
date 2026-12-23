@@ -14,7 +14,7 @@ import {
   launchTexelGpu,
   listLatensOffersForSku,
   listTexelGpusForSku,
-  orderRef,
+  newOrderRef,
   quoteRedeem,
   redeemForLatens,
   terminateTexelInstance,
@@ -129,7 +129,7 @@ export default function RedeemForGpu() {
       const vendorAddr = vendor === "texel" ? ADDRESSES.texelCredits : ADDRESSES.latensEscrow;
       const h = await send(
         buildRedeemToVendor(
-          { sku, shares, minUsdgOut: withSlippage(preview.data.vault.usdgOut, 50), vendor: vendorAddr, orderRef: orderRef(`${vendor}:${gpu || latensModel}:${Date.now()}`) },
+          { sku, shares, minUsdgOut: withSlippage(preview.data.vault.usdgOut, 50), vendor: vendorAddr, orderRef: newOrderRef(`${vendor}:${gpu || latensModel}`) },
           cfg,
         ),
       );

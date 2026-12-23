@@ -82,7 +82,7 @@ export default function ActivityPage() {
               <span className="justify-self-end">Transaction</span>
             </div>
             <ul className="divide-y divide-ink/[0.07]">
-              {items.slice(0, visible).map((i) => <ActivityRow key={i.id} item={i} now={now} />)}
+              {items.slice(0, visible).map((i) => <ActivityRow key={i.id} item={i} now={now} verification />)}
             </ul>
             {items.length > visible && (
               <div className="flex justify-center border-t border-ink/[0.07] py-4">

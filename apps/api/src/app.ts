@@ -4,7 +4,7 @@ import type { ApiConfig } from "./config.js";
 import { applyCors } from "./cors.js";
 import { HttpError, sendJson } from "./http.js";
 import { createPublicClient, http, type PublicClient } from "viem";
-import { createActivityFeed, robinhoodChain, type ActivityFeed } from "@azhar/sdk";
+import { createActivityFeed, createAttestaVerifier, robinhoodChain, type ActivityFeed } from "@azhar/sdk";
 import { ACTIVITY_PATH, createActivityHandler } from "./activity.js";
 import { AGENT_PREFIX, DISCOVERY_PATHS, defaultAgentDeps, handleAgent, type AgentDeps } from "./agent.js";
 import { handleMcp } from "./mcp.js";
@@ -64,6 +64,11 @@ export function createApp(config: ApiConfig, opts: AppOptions = {}): Server {
       publicClient: createPublicClient({ chain: robinhoodChain, transport: http(config.mcpEnv.rpcUrl) }) as PublicClient,
     });
 
+  // Undefined unless ATTESTA_VERIFIER_ENABLED=true: every Attesta feature hangs off this one value.
+  const attesta = config.mcpEnv.attesta && {
+    verifier: opts.fetchImpl ? createAttestaVerifier({ fetchImpl: opts.fetchImpl }) : config.mcpEnv.attesta,
+    providers: config.attestaProviders,
+  };
   const overLimit = createRateLimiter(opts.rateLimit ?? 120);
   const handleActivity = createActivityHandler(
     opts.activityFeed ??
@@ -109,7 +114,7 @@ export function createApp(config: ApiConfig, opts: AppOptions = {}): Server {
       throw new HttpError(429, "Too many requests");
     }
     if (DISCOVERY_PATHS.has(url.pathname) || url.pathname.startsWith(AGENT_PREFIX)) {
-      await handleAgent(req, res, url, agentDeps, config.texelUpstream, opts.fetchImpl, { mcpAuthRequired: Boolean(config.mcpAuthToken) });
+      await handleAgent(req, res, url, agentDeps, config.texelUpstream, opts.fetchImpl, { mcpAuthRequired: Boolean(config.mcpAuthToken), attesta });
       return;
     }
     if (url.pathname === "/mcp") {

@@ -77,6 +77,11 @@ export function orderRef(label: string): Hex {
   return keccak256(toHex(label));
 }
 
+/** A new order reference that is never reused: it doubles as the rental's job id on verifiers such as Attesta. */
+export function newOrderRef(prefix: string): Hex {
+  return orderRef(`${prefix}:${crypto.randomUUID()}`);
+}
+
 /**
  * Redeem credits to fund a vendor rental. USDG is paid to the sender's own wallet; `vendor` is an onchain
  * accounting label. The wallet must then pay Texel (x402) or LATENS itself.

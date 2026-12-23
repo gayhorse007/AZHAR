@@ -4,7 +4,9 @@ import Link from "next/link";
 import { formatUnits } from "viem";
 import type { ActivityAction, ActivityItem } from "@azhar/sdk";
 import { SkuIcon } from "@/components/SkuIcon";
+import { VerificationPill } from "@/components/VerificationPill";
 import { useActivity, useNow } from "@/lib/activity";
+import { ATTESTA_ENABLED } from "@/lib/config";
 import { ago, short, utc } from "@/lib/format";
 
 const BADGE: Record<ActivityAction, { label: string; className: string }> = {
@@ -36,7 +38,7 @@ function Amounts({ item }: { item: ActivityItem }) {
   );
 }
 
-export function ActivityRow({ item, now }: { item: ActivityItem; now: number }) {
+export function ActivityRow({ item, now, verification = false }: { item: ActivityItem; now: number; verification?: boolean }) {
   const badge = BADGE[item.action];
   return (
     <li className="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-2 py-3.5 md:grid-cols-[6rem_minmax(0,1fr)_7.5rem_5rem_7.5rem]">
@@ -46,6 +48,7 @@ export function ActivityRow({ item, now }: { item: ActivityItem; now: number }) 
       <span className="num col-span-2 row-start-2 flex min-w-0 items-center gap-2.5 text-sm font-semibold text-ink md:col-span-1 md:col-start-2 md:row-start-1">
         <SkuIcon symbol={item.sku} className="size-4 shrink-0 text-mute" />
         <span className="min-w-0"><Amounts item={item} /></span>
+        {ATTESTA_ENABLED && verification && item.action === "gpu_spend" && <VerificationPill item={item} />}
       </span>
       <span className="row-start-3 font-mono text-xs text-mute md:col-start-3 md:row-start-1" title={item.wallet}>
         {short(item.wallet)}

@@ -23,6 +23,8 @@ export interface ActivityItem {
   feeUsdg: string | null;
   /** GPU spends only: the vendor the redemption was labelled for. */
   vendor: { address: Address; name: string | null } | null;
+  /** GPU spends only: the order reference recorded onchain. */
+  orderRef: Hex | null;
   txHash: Hex;
   logIndex: number;
   blockNumber: number;
@@ -93,7 +95,7 @@ function decode(log: VaultLog) {
     }
     case "RedeemedToVendor": {
       const a = log.args;
-      return { action: "gpu_spend", sku: a.sku, wallet: a.user, usdg: a.usdgOut, credits: a.shares, fee: null, vendor: a.vendor } as const;
+      return { action: "gpu_spend", sku: a.sku, wallet: a.user, usdg: a.usdgOut, credits: a.shares, fee: null, vendor: a.vendor, orderRef: a.orderRef } as const;
     }
     case "PolSeeded": {
       const a = log.args;
@@ -147,6 +149,7 @@ export function createActivityFeed(config: SdkConfig = {}, options: ActivityFeed
           credits: d.credits.toString(),
           feeUsdg: d.fee === null ? null : d.fee.toString(),
           vendor: d.vendor ? { address: getAddress(d.vendor), name: vendorName(d.vendor) } : null,
+          orderRef: ("orderRef" in d && d.orderRef) || null,
           txHash: log.transactionHash,
           logIndex: log.logIndex,
           blockNumber: Number(log.blockNumber),

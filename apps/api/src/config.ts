@@ -1,8 +1,12 @@
+import { isAddress, type Address } from "viem";
+import { attestaVerifier } from "@azhar/sdk";
 import { readEnv, type ServerEnv } from "@azhar/mcp/server";
 
 export const TEXEL_UPSTREAM = "https://texel.run/api/v1";
 export const LATENS_UPSTREAM = "https://latens.trade/api/v1/agent";
 const MIN_TOKEN_LENGTH = 24;
+
+export type AttestaProviders = { texel?: Address; latens?: Address };
 
 export interface ApiConfig {
   host: string;
@@ -15,11 +19,20 @@ export interface ApiConfig {
   remoteSigning: boolean;
   texelUpstream: string;
   latensUpstream: string;
+  /** Attesta node agent address of each GPU vendor. Empty unless configured: Attesta knows addresses, not names. */
+  attestaProviders: AttestaProviders;
   /** Environment handed to the MCP tools. Has no private key unless remote signing is enabled. */
   mcpEnv: ServerEnv;
 }
 
 export class ConfigError extends Error {}
+
+function optionalAddress(env: NodeJS.ProcessEnv, name: string): Address | undefined {
+  const value = env[name]?.trim();
+  if (!value) return undefined;
+  if (!isAddress(value)) throw new ConfigError(`${name} is not an address`);
+  return value;
+}
 
 /** Parses `https://a.com, http://localhost:3000` into exact origins. Wildcards are rejected. */
 export function parseOrigins(value: string | undefined): Set<string> {
@@ -62,6 +75,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
   }
 
   const mcpEnv = readEnv(env);
+  // The MCP package bundles its own SDK copy, whose errors fail instanceof here. One client also means one cache.
+  if (mcpEnv.attesta) mcpEnv.attesta = attestaVerifier;
   const remoteSigning = keyPresent && allowRemoteSigning && Boolean(mcpAuthToken);
   if (remoteSigning && !mcpEnv.privateKey) throw new ConfigError("AGENT_PRIVATE_KEY is not a 32-byte hex key");
   if (!remoteSigning) mcpEnv.privateKey = undefined;
@@ -74,6 +89,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     remoteSigning,
     texelUpstream: TEXEL_UPSTREAM,
     latensUpstream: LATENS_UPSTREAM,
+    attestaProviders: mcpEnv.attesta
+      ? { texel: optionalAddress(env, "ATTESTA_PROVIDER_TEXEL"), latens: optionalAddress(env, "ATTESTA_PROVIDER_LATENS") }
+      : {},
     mcpEnv,
   };
 }

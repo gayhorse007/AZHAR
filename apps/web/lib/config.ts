@@ -39,6 +39,16 @@ export const API_URL = parseApiUrl(process.env.NEXT_PUBLIC_API_URL);
 setTexelApiBase(API_URL ? `${API_URL}/api/texel` : undefined);
 setLatensApiBase(API_URL ? `${API_URL}/api/latens` : undefined);
 
+/**
+ * Attesta verification pills on GPU spends. Off unless NEXT_PUBLIC_ATTESTA_VERIFIER_ENABLED is exactly "true"; also needs
+ * API_URL, because verdicts are read through the AZHAR API.
+ */
+export const ATTESTA_ENABLED = process.env.NEXT_PUBLIC_ATTESTA_VERIFIER_ENABLED === "true" && Boolean(API_URL);
+
+const marketEnv = Number(process.env.NEXT_PUBLIC_ATTESTA_MARKET_ID || NaN);
+/** AZHAR's marketplace id on AttestaRegistry. Unset until one is assigned: no verdict can then be tied to a GPU spend. */
+export const ATTESTA_MARKET_ID = Number.isInteger(marketEnv) && marketEnv > 0 && marketEnv < 2 ** 32 ? marketEnv : undefined;
+
 /** WalletConnect Cloud project id (public). Unset: the WalletConnect option is hidden. */
 export const WALLETCONNECT_PROJECT_ID = process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID?.trim() || undefined;
 

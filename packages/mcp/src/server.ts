@@ -15,7 +15,9 @@ import {
 import { privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
 import {
   ADDRESSES,
+  ATTESTA_REGISTRY,
   SKUS,
+  attestaVerifier,
   buildApproveUsdg,
   buildMint,
   buildRedeemToVendor,
@@ -25,16 +27,20 @@ import {
   getSku,
   getTexelInstance,
   getVaultState,
+  isAttestaVerdictId,
+  isAttestaVerifierEnabled,
   launchTexelGpu,
   listLatensOffersForSku,
   listTexelGpusForSku,
-  orderRef,
+  newOrderRef,
   quoteMint,
   quoteRedeem,
   redeemForLatens,
   robinhoodChain,
+  summarizeProviderTrust,
   texelX402RatePerHour,
   withSlippage,
+  type AttestaVerifier,
   type SdkConfig,
   type SkuSymbol,
   type TxExecutor,
@@ -54,6 +60,8 @@ export interface ServerEnv {
   privateKey?: Hex;
   /** Max USDG (decimal string) any single spending call may move. */
   maxSpendUsdg?: string;
+  /** Read-only Attesta verifier. Unset (the default): its tools are not registered and it is never called. */
+  attesta?: AttestaVerifier;
 }
 
 export function readEnv(env: NodeJS.ProcessEnv = process.env): ServerEnv {
@@ -64,6 +72,7 @@ export function readEnv(env: NodeJS.ProcessEnv = process.env): ServerEnv {
     vault: vault === undefined || vault === "" ? ADDRESSES.creditVault : isAddress(vault) ? (vault as Address) : undefined,
     privateKey: pk && /^0x[0-9a-fA-F]{64}$/.test(pk) ? (pk as Hex) : undefined,
     maxSpendUsdg: env.AGENT_MAX_SPEND_USDG || undefined,
+    attesta: isAttestaVerifierEnabled(env) ? attestaVerifier : undefined,
   };
 }
 
@@ -285,7 +294,7 @@ export function createServer(env: ServerEnv = readEnv()): McpServer {
             shares,
             minUsdgOut: withSlippage(q.vault.usdgOut, slippageBps),
             vendor: vendor === "texel" ? ADDRESSES.texelCredits : ADDRESSES.latensEscrow,
-            orderRef: orderRef(`${vendor}:${sku}:${Date.now()}`),
+            orderRef: newOrderRef(`${vendor}:${sku}`),
           },
           sdk,
         );
@@ -412,6 +421,46 @@ export function createServer(env: ServerEnv = readEnv()): McpServer {
       }
     },
   );
+
+  const { attesta } = env;
+  if (attesta) {
+    const annotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true };
+    server.registerTool(
+      "check_gpu_verdict",
+      {
+        description: "Read one GPU rental's onchain Attesta verdict: Match, Mismatch or Insufficient Evidence, the result per field, and the provider's and buyer's commit and reveal status. `result` is null until the verdict is final. Read-only.",
+        inputSchema: { id: z.string().refine(isAttestaVerdictId, "Attesta job id (job_...) or 0x job key") },
+        annotations,
+      },
+      async ({ id }) => {
+        try {
+          return json(await attesta.getAttestaVerdict(id));
+        } catch (e) {
+          return errorResult(e);
+        }
+      },
+    );
+    server.registerTool(
+      "list_gpu_verdicts",
+      {
+        description: "List recent finalized Attesta verdicts, newest first, with match counts. `provider` is a node agent address on Attesta's registry, not a vendor name. An empty list means no verdict yet, not a failed one. Read-only.",
+        inputSchema: {
+          provider: addressSchema.optional(),
+          gpu: z.string().regex(/^[A-Za-z0-9]{1,20}$/).optional().describe("Attesta GPU product, e.g. H100"),
+          limit: z.number().int().min(1).max(100).default(20),
+        },
+        annotations,
+      },
+      async ({ provider, gpu, limit }) => {
+        try {
+          const verdicts = await attesta.listAttestaVerdicts({ provider: provider as Address | undefined, gpu, limit });
+          return json({ registry: ATTESTA_REGISTRY, summary: summarizeProviderTrust(verdicts), verdicts });
+        } catch (e) {
+          return errorResult(e);
+        }
+      },
+    );
+  }
 
   return server;
 }

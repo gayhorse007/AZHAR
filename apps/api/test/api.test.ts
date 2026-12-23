@@ -6,13 +6,15 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { createApp } from "../src/app.js";
 import { publicOrigin, type AgentDeps } from "../src/agent.js";
 import { decodeFunctionData } from "viem";
-import { ADDRESSES, SKUS, creditVaultAbi, type VaultState } from "@azhar/sdk";
+import { ADDRESSES, SKUS, attestaVerifier, creditVaultAbi, type VaultState } from "@azhar/sdk";
 import { ConfigError, loadConfig, parseOrigins } from "../src/config.js";
 
 const WEB = "https://azhar.example.app";
 const TOKEN = "test-token-0123456789abcdef";
 // Dummy key of repeated bytes: valid format only, never used on-chain.
 const TEST_KEY = `0x${"11".repeat(32)}`;
+
+const ATTESTA = "https://api.attestagpu.xyz";
 
 interface UpstreamCall {
   url: string;
@@ -21,7 +23,9 @@ interface UpstreamCall {
   body: string | undefined;
 }
 
-async function start(env: NodeJS.ProcessEnv, calls: UpstreamCall[] = [], logs: string[] = [], agentDeps?: AgentDeps) {
+type Attesta = (path: string, signal: AbortSignal) => Response | Promise<Response>;
+
+async function start(env: NodeJS.ProcessEnv, calls: UpstreamCall[] = [], logs: string[] = [], agentDeps?: AgentDeps, attesta?: Attesta) {
   const config = loadConfig({ CORS_ALLOWED_ORIGINS: `${WEB}, http://localhost:3000`, RH_RPC_URL: "http://127.0.0.1:9", ...env });
   const fetchImpl = async (url: string, init?: RequestInit) => {
     const headers: Record<string, string> = {};
@@ -32,6 +36,7 @@ async function start(env: NodeJS.ProcessEnv, calls: UpstreamCall[] = [], logs: s
       headers,
       body: init?.body ? Buffer.from(init.body as Uint8Array).toString() : undefined,
     });
+    if (url.startsWith(ATTESTA) && attesta) return attesta(url.slice(ATTESTA.length), init!.signal!);
     if (url.endsWith("/instances") && !headers["payment-signature"]) {
       return new Response(JSON.stringify({ error: "payment required" }), {
         status: 402,
@@ -489,5 +494,129 @@ describe("agent api", () => {
   it("logs only fixed route groups for agent routes", () => {
     expect(logs.some((l) => l.includes("/api/v1/tx/*"))).toBe(true);
     expect(logs.join("\n")).not.toMatch(/c2lnbmVk|ssh-ed25519|h100-sxm|0x0{38}bb/);
+  });
+});
+
+// ---------------------------------------------------------------- Attesta verifier (off by default)
+
+describe("attesta verifications", () => {
+  const REGISTRY = "0xB2c9002fC057d5A7499b7402dB18DB44440b73C0";
+  const NODE = "0x00000000000000000000000000000000000000Ad";
+  const hash = (n: number) => `0x${String(n).padStart(64, "0")}`;
+  const result = (code: string, n: number) => ({
+    verdict: code, code, deciding_field: null, fields: { throughput: "match" }, independent_validators: 0, flags: [], tx_hash: hash(n), block: n,
+  });
+  const verdict = (code: string, n: number, gpu = "H100") => ({ job_key: hash(n), market_id: 1, node_index: 0, gpu, gpu_count: 1, ...result(code, n) });
+  const list = (...verdicts: unknown[]) => Response.json({ chain_id: 4663, registry: REGISTRY, count: verdicts.length, verdicts });
+  const verifierConfig = { chain_id: 4663, contracts: { registry: REGISTRY }, seats: { panel_size: 3 }, fees_attesta: { base_fee: "2000" }, subsidy: { rate_bps: 7000 }, registry: {} };
+  const report = { committed: true, commit_tx: hash(2), revealed: false, reveal_tx: null };
+  const ON = { ATTESTA_VERIFIER_ENABLED: "true", ATTESTA_PROVIDER_TEXEL: NODE };
+
+  async function run(env: NodeJS.ProcessEnv, attesta: Attesta, fn: (get: (path: string) => Promise<{ status: number; body: any }>, seen: () => string[]) => Promise<void>) {
+    const calls: UpstreamCall[] = [];
+    const { server, base } = await start(env, calls, [], stubDeps(vaultState()), attesta);
+    const get = async (path: string) => {
+      const r = await fetch(base + path);
+      return { status: r.status, body: await r.json() };
+    };
+    try {
+      await fn(get, () => calls.filter((c) => c.url.startsWith(ATTESTA)).map((c) => c.url.slice(ATTESTA.length)));
+    } finally {
+      server.closeAllConnections();
+      await stop(server);
+    }
+  }
+  const manifestPaths = (m: { endpoints: { path: string }[] }) => m.endpoints.map((e) => e.path).filter((p) => p.includes("verifications"));
+
+  it("does nothing by default: no calls, 503, unchanged offers and manifest", async () => {
+    for (const flag of [undefined, "false", "1", "TRUE"]) {
+      await run({ ATTESTA_VERIFIER_ENABLED: flag, ATTESTA_PROVIDER_TEXEL: NODE }, () => list(verdict("match", 1)), async (get, seen) => {
+        for (const path of ["/api/v1/verifications", "/api/v1/verifications/job_1"]) {
+          expect(await get(path)).toEqual({ status: 503, body: { enabled: false, error: "Attesta verifier is disabled" } });
+        }
+        for (const provider of ["texel", "latens"]) {
+          const offers = await get(`/api/v1/gpu/offers?sku=AION&provider=${provider}`);
+          expect(offers.status).toBe(200);
+          expect(JSON.stringify(offers.body)).not.toContain("verification");
+        }
+        expect(manifestPaths((await get("/.well-known/x402")).body)).toEqual([]);
+        expect(seen()).toEqual([]);
+      });
+    }
+  });
+
+  it("returns verdicts, a summary and explorer links when enabled, and caches them", async () => {
+    const attesta: Attesta = (path) => {
+      if (path === "/v1/verifier/config") return Response.json(verifierConfig);
+      if (path.startsWith("/v1/verdicts?")) return list(verdict("match", 9), verdict("mismatch", 8), verdict("insufficient_evidence", 7), verdict("match", 6, "H200"));
+      if (path.endsWith(hash(404))) return Response.json({ error: { code: "not_found", message: "no rental with that job key" } }, { status: 404 });
+      return Response.json({
+        chain_id: 4663, registry: REGISTRY, job_key: hash(5), status: "open", buyer: NODE, gpu: "H100", registered_tx: hash(1), reports: { provider: report, buyer: report }, result: null,
+      });
+    };
+    await run(ON, attesta, async (get, seen) => {
+      const all = await get("/api/v1/verifications?provider=texel&limit=50");
+      expect(all.status).toBe(200);
+      expect(all.body).toMatchObject({ enabled: true, registry: REGISTRY, verifier: { seats: { panel_size: 3 } } });
+      expect(all.body.summary).toEqual({ totalVerdicts: 4, matches: 2, mismatches: 1, matchRate: 0.5, latestVerdictId: hash(9), latestVerdictBlock: 9, latestVerdictAt: null });
+      expect(all.body.verdicts[0].explorerUrl).toBe(`https://robinhoodchain.blockscout.com/tx/${hash(9)}`);
+      await get("/api/v1/verifications?provider=texel&limit=50");
+      expect(seen().sort()).toEqual([`/v1/verdicts?limit=50&provider=${NODE.toLowerCase()}`, "/v1/verifier/config"]);
+
+      const one = await get(`/api/v1/verifications/${hash(5)}`);
+      expect(one.body).toMatchObject({ enabled: true, registry: REGISTRY, verdict: { status: "open", result: null } });
+      expect(one.body.explorer).toMatchObject({ registered: `https://robinhoodchain.blockscout.com/tx/${hash(1)}`, finalized: null });
+      expect(await get(`/api/v1/verifications/${hash(404)}`)).toMatchObject({ status: 404, body: { enabled: true, verdict: null } });
+      expect((await get("/api/v1/verifications/..%2fconfig")).status).toBe(400);
+      expect((await get("/api/v1/verifications?limit=101")).status).toBe(400);
+      // No node address is configured for LATENS, so its name cannot be looked up.
+      expect((await get("/api/v1/verifications?provider=latens")).status).toBe(400);
+
+      // Offers count only this vendor's verdicts on this credit's GPU.
+      const offers = await get("/api/v1/gpu/offers?sku=AION&provider=texel");
+      expect(offers.body.offers[0].verification).toMatchObject({ source: "attesta", registry: REGISTRY, summary: { totalVerdicts: 3, matches: 1 } });
+      expect((await get("/api/v1/gpu/offers?sku=AION&provider=latens")).body.offers[0].verification).toBeNull();
+      // Attesta cannot verify A100s, so it is not asked.
+      const before = seen().length;
+      expect((await get("/api/v1/gpu/offers?sku=ORBI&provider=texel")).body.offers[0].verification).toBeNull();
+      expect(seen()).toHaveLength(before);
+      expect(manifestPaths((await get("/.well-known/x402")).body)).toEqual(["/api/v1/verifications", "/api/v1/verifications/:id"]);
+    });
+  });
+
+  it("handles no verdicts yet", async () => {
+    await run(ON, (path) => (path.includes("config") ? Response.json(verifierConfig) : list()), async (get) => {
+      expect((await get("/api/v1/verifications")).body).toMatchObject({ enabled: true, summary: null, verdicts: [] });
+      expect((await get("/api/v1/gpu/offers?sku=AION")).body.offers[0].verification).toBeNull();
+    });
+  });
+
+  it("keeps offers working when Attesta fails, hangs or answers for another registry", async () => {
+    const hang: Attesta = (_path, signal) => new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
+    const wrong: Attesta = () => Response.json({ chain_id: 4663, registry: NODE, count: 1, verdicts: [verdict("match", 1)] });
+    const broken: Attesta[] = [() => new Response("oops", { status: 500 }), hang, wrong];
+    await Promise.all(
+      broken.map((attesta) =>
+        run(ON, attesta, async (get) => {
+          const started = Date.now();
+          const offers = await get("/api/v1/gpu/offers?sku=AION");
+          expect(offers.status).toBe(200);
+          expect(offers.body.offers[0]).toMatchObject({ id: "h100-sxm", verification: null });
+          expect(Date.now() - started).toBeLessThan(2_000);
+          expect(await get("/api/v1/verifications")).toEqual({ status: 200, body: { enabled: true, verdicts: [], error: "attesta unavailable" } });
+          expect((await get("/api/v1/verifications/job_1")).body).toEqual({ enabled: true, verdict: null, error: "attesta unavailable" });
+        }),
+      ),
+    );
+  }, 15_000);
+
+  it("gives the routes and the MCP tools this SDK's client, not the copy bundled in the MCP package", () => {
+    expect(loadConfig({ ATTESTA_VERIFIER_ENABLED: "true" }).mcpEnv.attesta).toBe(attestaVerifier);
+    expect(loadConfig({}).mcpEnv.attesta).toBeUndefined();
+  });
+
+  it("rejects a malformed vendor address only when enabled", () => {
+    expect(() => loadConfig({ ATTESTA_VERIFIER_ENABLED: "true", ATTESTA_PROVIDER_TEXEL: "texel" })).toThrow(ConfigError);
+    expect(() => loadConfig({ ATTESTA_PROVIDER_TEXEL: "texel" })).not.toThrow();
   });
 });
