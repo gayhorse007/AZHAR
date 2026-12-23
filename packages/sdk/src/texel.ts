@@ -216,7 +216,8 @@ export async function launchTexelGpu(opts: LaunchTexelOptions): Promise<TexelLau
   );
   if (status === 503) return { status, instance: null, paid: 0n, error: "Texel has no capacity; no funds moved" };
   if (status === 409) return { status, instance: null, paid: 0n, error: "This wallet already has an active instance" };
-  if (status < 200 || status >= 300) return { status, instance: null, paid: 0n, error: JSON.stringify(json) };
+  // A payment was already authorized if Texel asked for one: report it, so callers do not simply pay again.
+  if (status < 200 || status >= 300) return { status, instance: null, paid, error: JSON.stringify(json) };
   return { status, instance: json as TexelInstance, paid };
 }
 
@@ -275,15 +276,29 @@ export async function terminateTexelInstance(id: string, fetchImpl: FetchLike = 
   return { status: res.status, json: await safeJson(res) };
 }
 
-/** Best-effort `ssh` command from Texel's `ssh` field (string or { user, host, port }). */
+const SSH_USER = "[A-Za-z_][A-Za-z0-9_.-]*";
+const SSH_HOST = "(?:[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?|\\[[0-9A-Fa-f:.]+\\])";
+const SSH_COMMAND = new RegExp(`^(?:ssh )?(?:-p (\\d{1,5}) )?(${SSH_USER}@${SSH_HOST})(?: -p (\\d{1,5}))?$`);
+
+function safeSsh(text: string): string | null {
+  const m = SSH_COMMAND.exec(text.trim().replace(/ +/g, " "));
+  if (!m) return null;
+  const port = m[1] ?? m[3];
+  return `ssh ${m[2]}${port ? ` -p ${port}` : ""}`;
+}
+
+/**
+ * `ssh` command from Texel's `ssh` field (string or { user, host, port }). People and agents paste this into a shell,
+ * so only `ssh user@host [-p port]` is accepted; anything else (options, shell characters) returns null.
+ */
 export function formatSshCommand(ssh: unknown): string | null {
   if (!ssh) return null;
-  if (typeof ssh === "string") return ssh.startsWith("ssh ") ? ssh : `ssh ${ssh}`;
+  if (typeof ssh === "string") return safeSsh(ssh);
   if (typeof ssh === "object") {
     const s = ssh as { user?: unknown; host?: unknown; port?: unknown; command?: unknown };
-    if (typeof s.command === "string") return s.command;
+    if (typeof s.command === "string") return safeSsh(s.command);
     if (typeof s.user === "string" && typeof s.host === "string") {
-      return `ssh ${s.user}@${s.host}${s.port !== undefined ? ` -p ${String(s.port)}` : ""}`;
+      return safeSsh(`${s.user}@${s.host}${s.port !== undefined ? ` -p ${String(s.port)}` : ""}`);
     }
   }
   return null;

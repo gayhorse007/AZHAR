@@ -3,8 +3,10 @@ import { z } from "zod";
 import {
   createWalletClient,
   createPublicClient,
+  BaseError,
   http,
   isAddress,
+  isAddressEqual,
   parseUnits,
   type Address,
   type Hex,
@@ -94,9 +96,14 @@ function json(value: unknown) {
   };
 }
 
+/** viem's full messages include the RPC URL, which can carry a provider key. Its short message does not. */
+function errorText(e: unknown): string {
+  if (e instanceof BaseError) return e.shortMessage;
+  return e instanceof Error ? e.message : String(e);
+}
+
 function errorResult(e: unknown) {
-  const message = e instanceof Error ? e.message : String(e);
-  return { isError: true, content: [{ type: "text" as const, text: message }] };
+  return { isError: true, content: [{ type: "text" as const, text: errorText(e) }] };
 }
 
 function serializeTx(tx: UnsignedTx) {
@@ -193,7 +200,7 @@ export function createServer(env: ServerEnv = readEnv()): McpServer {
           try {
             out.latens = await listLatensOffersForSku(sku, { limit: 10, available_only: true });
           } catch (e) {
-            out.latensError = e instanceof Error ? e.message : String(e);
+            out.latensError = errorText(e);
           }
         }
         return json(out);
@@ -233,7 +240,7 @@ export function createServer(env: ServerEnv = readEnv()): McpServer {
   server.registerTool(
     "prepare_redeem_usdg",
     {
-      description: "Prepare a redemption of credits for USDG (pro-rata share of the SKU reserve minus the fee), paid to `recipient`.",
+      description: "Prepare a redemption of credits for USDG (pro-rata share of the SKU reserve minus the fee), paid to `recipient`. When sending, a recipient other than the agent wallet counts against the spend cap.",
       inputSchema: {
         sku: skuSchema,
         credits: decimalSchema,
@@ -247,8 +254,9 @@ export function createServer(env: ServerEnv = readEnv()): McpServer {
         const shares = parseUnits(credits, 18);
         const q = await quoteRedeem(sku, shares, sdk);
         const tx = buildRedeemUsdg({ sku, shares, minUsdgOut: withSlippage(q.vault.usdgOut, slippageBps), to: recipient as Address }, sdk);
-        // Redeeming does not spend USDG; the cap check uses 0.
-        return json({ quote: q, ...(await maybeSend([tx], 0n, confirm)) });
+        // Paid to the agent's own wallet this spends nothing. Paid to anyone else it is a transfer, so the cap applies.
+        const leaving = account && isAddressEqual(recipient as Address, account.address) ? 0n : q.vault.usdgOut;
+        return json({ quote: q, ...(await maybeSend([tx], leaving, confirm)) });
       } catch (e) {
         return errorResult(e);
       }
@@ -390,7 +398,7 @@ export function createServer(env: ServerEnv = readEnv()): McpServer {
         try {
           state = await getVaultState(sku, sdk);
         } catch (e) {
-          stateError = e instanceof Error ? e.message.split("\n")[0] : String(e);
+          stateError = errorText(e);
         }
         return json({
           ...(stateError ? { stateError } : {}),

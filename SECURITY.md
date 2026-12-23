@@ -26,7 +26,16 @@ Direct USDG donations to the vault are ignored by the accounting, so they cannot
 
 All rounding favors the vault and therefore the remaining holders. Fees round up, minted shares round down, and redemption payouts round down.
 
+## Service hardening
+
+- **API.** Uncached routes allow 120 requests per minute per client (`X-Real-IP`, set by Railway's edge), counted in memory. Every response carries a sandboxing `Content-Security-Policy`, so a proxied vendor response cannot run as a page on the API's origin.
+- **Site.** `vercel.json` forbids framing (clickjacking protection for wallet prompts) and sets `nosniff`, a referrer policy and a permissions policy. GitHub Pages cannot send these headers, so the mirror does not have them.
+- **MCP signing.** `AGENT_MAX_SPEND_USDG` applies per call, not in total. It covers mints, vendor payments and redemptions paid to any address other than the agent's own wallet. Errors never include the RPC URL.
+- **Vendor data.** SSH details are shown only as `ssh user@host [-p port]`, since people and agents paste them into a shell. Jupyter links must be https.
+
 ## Known limitations
+
+- **WalletConnect's AppKit pins an old `zod`** (3.22.4) with a published memory-exhaustion advisory. It validates messages inside the visitor's own browser. The latest AppKit still pins it, and forcing a new major version could break the wallet dialog.
 
 - **Unaudited contracts.** See above.
 - **FLOPX is a single-updater oracle** (v1 at `0xc2d1cacea37a0bc7f25e3396f69608f52cab50d5`, source-verified, not audited). It is used **only** for the bootstrap price when a SKU has no circulating supply. A wrong reading at bootstrap mis-prices only that first mint for the minter. Holders are never affected because later mints and all redemptions use the reserve ratio. If the oracle is stale (older than `maxOracleAge`, default 2 hours) or reverts, the vault uses the last stored bootstrap price, then the owner-set fallback rate. `FlopxOracleV2` is not used.

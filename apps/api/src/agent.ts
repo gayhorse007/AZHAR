@@ -45,6 +45,7 @@ export const DISCOVERY_PATHS = new Set(["/.well-known/x402", "/api/x402"]);
 const BODY_LIMIT = 16 * 1024;
 const ZERO = "0x0000000000000000000000000000000000000000";
 const NO_SUPPLY = "No credits in circulation yet — mint first.";
+const EXCEEDS_SUPPLY = "Amount is larger than the credits in circulation.";
 
 /** SDK calls the agent routes use. Tests replace them; production uses the SDK against RH_RPC_URL. */
 export interface AgentDeps {
@@ -295,6 +296,8 @@ async function getQuote(url: URL, deps: AgentDeps, res: ServerResponse) {
   if (action === "redeem") {
     const credits = amount(url.searchParams.get("amount"), 18, "amount");
     if (noSupply(st)) return send(res, 409, { error: "no_supply", message: NO_SUPPLY, sku: s });
+    // The contract preview extrapolates past the reserve, but such a redemption always reverts.
+    if (credits > st.supply) return send(res, 409, { error: "exceeds_supply", message: EXCEEDS_SUPPLY, sku: s, supply: st.supply });
     const q = await deps.quoteRedeem(s, credits, deps.sdk);
     return send(res, 200, { action, sku: s, quote: q });
   }
@@ -401,6 +404,7 @@ async function txRedeem(body: Record<string, unknown>, deps: AgentDeps, res: Ser
   const bps = slippage(body.slippageBps);
   const st = await deps.getVaultState(s, deps.sdk);
   if (noSupply(st)) return send(res, 409, { error: "no_supply", message: NO_SUPPLY, sku: s });
+  if (shares > st.supply) return send(res, 409, { error: "exceeds_supply", message: EXCEEDS_SUPPLY, sku: s, supply: st.supply });
   const q = await deps.quoteRedeem(s, shares, deps.sdk);
   const minUsdgOut = withSlippage(q.vault.usdgOut, bps);
   const vendor = body.vendor;

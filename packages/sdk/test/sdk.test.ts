@@ -199,6 +199,21 @@ describe("texel x402", () => {
     expect(calls[0]!.body).not.toContain("PRIVATE KEY");
   });
 
+  it("reports the authorized amount when Texel fails after taking payment", async () => {
+    let n = 0;
+    const fetchImpl = async () =>
+      ++n === 1
+        ? new Response("{}", { status: 402, headers: { "PAYMENT-REQUIRED": base64Encode(JSON.stringify(LIVE_402)) } })
+        : new Response("{}", { status: 500 });
+    const res = await launchTexelGpu({
+      signer: privateKeyToAccount(generatePrivateKey()),
+      request: { gpu: "h100-sxm", minutes: 30, sshKey: generateSshKeypair().publicKey },
+      maxUsdg: 2_000_000n,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    expect(res).toMatchObject({ status: 500, instance: null, paid: 1_396_500n });
+  });
+
   it("never signs when payTo is not Texel Credits", async () => {
     const signer = privateKeyToAccount(generatePrivateKey());
     const spy = vi.spyOn(signer, "signTypedData");
@@ -228,7 +243,18 @@ describe("texel x402", () => {
   it("formats ssh commands", () => {
     expect(formatSshCommand({ user: "root", host: "1.2.3.4", port: 2222 })).toBe("ssh root@1.2.3.4 -p 2222");
     expect(formatSshCommand("ssh root@h -p 1")).toBe("ssh root@h -p 1");
+    expect(formatSshCommand("ssh -p 22 ubuntu@gpu-1.texel.run")).toBe("ssh ubuntu@gpu-1.texel.run -p 22");
+    expect(formatSshCommand({ command: "ssh root@h" })).toBe("ssh root@h");
     expect(formatSshCommand(undefined)).toBeNull();
+  });
+
+  it("refuses ssh details that could run something else in a shell", () => {
+    for (const bad of ["ssh root@h; rm -rf ~", "ssh root@h -p 22 && curl x | sh", "ssh -oProxyCommand=calc root@h", "root@$(id)", "root@h\nid", "curl x"]) {
+      expect(formatSshCommand(bad)).toBeNull();
+      expect(formatSshCommand({ command: bad })).toBeNull();
+    }
+    expect(formatSshCommand({ user: "root", host: "-oProxyCommand=x", port: 22 })).toBeNull();
+    expect(formatSshCommand({ user: "root", host: "h", port: "22; id" })).toBeNull();
   });
 });
 

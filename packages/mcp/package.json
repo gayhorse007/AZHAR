@@ -53,13 +53,13 @@
     "@x402/evm": "^2.34.0",
     "@x402/fetch": "^2.34.0",
     "viem": "^2.58.14",
-    "zod": "^3.25.0"
+    "zod": "^4.6.6"
   },
   "devDependencies": {
     "@azhar/sdk": "workspace:*",
     "@types/node": "^24.0.0",
     "typescript": "^5.9.0",
-    "vitest": "^3.2.0",
+    "vitest": "^4.1.12",
     "esbuild": "^0.28.2"
   }
 }

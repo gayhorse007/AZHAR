@@ -198,7 +198,7 @@ export default function RedeemForGpu() {
   }, [instanceId]);
 
   const sshCmd = formatSshCommand(instance?.ssh);
-  const jupyter = instance && typeof instance.jupyter === "string" ? instance.jupyter : null;
+  const jupyter = instance && typeof instance.jupyter === "string" && /^https:\/\//i.test(instance.jupyter) ? instance.jupyter : null;
 
   return (
     <div>
@@ -470,12 +470,12 @@ export default function RedeemForGpu() {
               />
               <div className="min-w-0">
                 <div className="label">SSH</div>
-                {sshCmd ? <CopyPill text={sshCmd} /> : <div className="mt-1 text-sm text-mute">waiting…</div>}
+                {sshCmd ? <CopyPill text={sshCmd} /> : <div className="mt-1 text-sm text-mute">{instance.ssh ? "Texel sent SSH details in an unexpected format." : "waiting…"}</div>}
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
               {jupyter && (
-                <a className="btn" href={jupyter} target="_blank" rel="noreferrer">
+                <a className="btn" href={jupyter} target="_blank" rel="noopener noreferrer">
                   Open Jupyter ↗
                 </a>
               )}

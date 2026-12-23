@@ -8,6 +8,7 @@ import { createActivityFeed, robinhoodChain, type ActivityFeed } from "@azhar/sd
 import { ACTIVITY_PATH, createActivityHandler } from "./activity.js";
 import { AGENT_PREFIX, DISCOVERY_PATHS, defaultAgentDeps, handleAgent, type AgentDeps } from "./agent.js";
 import { handleMcp } from "./mcp.js";
+import { createRateLimiter } from "./ratelimit.js";
 import { LATENS_PREFIX, TEXEL_PREFIX, proxyLatens, proxyTexel, type FetchLike } from "./texel.js";
 
 export interface AppOptions {
@@ -17,6 +18,8 @@ export interface AppOptions {
   agentDeps?: AgentDeps;
   /** Source of /api/transactions (tests inject a stub). Default: the SDK feed against RH_RPC_URL. */
   activityFeed?: ActivityFeed;
+  /** Requests per minute per client on uncached routes. Default 120. */
+  rateLimit?: number;
   /** Access log sink; receives only method, route group, status and duration. */
   log?: (line: string) => void;
 }
@@ -61,6 +64,7 @@ export function createApp(config: ApiConfig, opts: AppOptions = {}): Server {
       publicClient: createPublicClient({ chain: robinhoodChain, transport: http(config.mcpEnv.rpcUrl) }) as PublicClient,
     });
 
+  const overLimit = createRateLimiter(opts.rateLimit ?? 120);
   const handleActivity = createActivityHandler(
     opts.activityFeed ??
       createActivityFeed({
@@ -75,6 +79,9 @@ export function createApp(config: ApiConfig, opts: AppOptions = {}): Server {
 
   async function handle(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
     res.setHeader("X-Content-Type-Options", "nosniff");
+    // Nothing here is a page: proxied vendor responses must never run as one on this origin.
+    res.setHeader("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; sandbox");
+    res.setHeader("Strict-Transport-Security", "max-age=63072000");
     if (applyCors(req, res, config.allowedOrigins)) return;
 
     if (url.pathname === "/health") {
@@ -94,6 +101,12 @@ export function createApp(config: ApiConfig, opts: AppOptions = {}): Server {
     if (url.pathname === ACTIVITY_PATH) {
       await handleActivity(req, res, url);
       return;
+    }
+    // Everything below calls the chain or a vendor on each request.
+    const wait = overLimit(req);
+    if (wait > 0) {
+      res.setHeader("Retry-After", String(wait));
+      throw new HttpError(429, "Too many requests");
     }
     if (DISCOVERY_PATHS.has(url.pathname) || url.pathname.startsWith(AGENT_PREFIX)) {
       await handleAgent(req, res, url, agentDeps, config.texelUpstream, opts.fetchImpl, { mcpAuthRequired: Boolean(config.mcpAuthToken) });

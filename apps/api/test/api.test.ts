@@ -447,6 +447,12 @@ describe("agent api", () => {
     expect(((await r.json()) as Record<string, any>).approvalTx).toBeUndefined();
 
     expect((await post(emptyBase, "redeem", { sku: "AION", credits: "1", recipient: RECIPIENT })).status).toBe(409);
+    // More than the whole supply can never be redeemed: refuse instead of quoting past the reserve.
+    const over = await post(base, "redeem", { sku: "AION", credits: "1000000000", recipient: RECIPIENT });
+    expect(over.status).toBe(409);
+    expect(((await over.json()) as Record<string, any>).error).toBe("exceeds_supply");
+    expect((await fetch(`${base}/api/v1/quote?action=redeem&sku=AION&amount=1000000000`)).status).toBe(409);
+
     expect((await post(base, "swap", { sku: "AION", direction: "buy", amountIn: "10", recipient: RECIPIENT })).status).toBe(409);
     expect((await post(base, "pol", { sku: "AION", action: "seed" })).status).toBe(409);
     expect((await post(base, "mint", { sku: "AION", usdgIn: "100", recipient: "nope" })).status).toBe(400);
