@@ -325,6 +325,7 @@ tools locally with `npx -y azhar-mcp` (see "Quick start for agents" in README.md
    | `NEXT_PUBLIC_API_URL` | Your Railway URL from A.3, no trailing slash. |
    | `NEXT_PUBLIC_RH_RPC_URL` | `https://rpc.mainnet.chain.robinhood.com` |
    | `NEXT_PUBLIC_CREDIT_VAULT` | Optional. Defaults to the mainnet vault. |
+   | `NEXT_PUBLIC_AZHAR_TOKEN` | Optional. $AZHAR token address shown in the footer. Defaults to `AZHAR_TOKEN` in `apps/web/lib/config.ts`. |
    | `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` | Optional. A WalletConnect Cloud project id ([cloud.reown.com](https://cloud.reown.com)); add your site origin to the project's allowed domains. Unset hides the WalletConnect option; browser wallets and Coinbase Wallet still work. |
 
    Do **not** set `PAGES_BASE_PATH` on Vercel; it is only for the GitHub Pages sub-path build.

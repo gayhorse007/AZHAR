@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { VAULT } from "@/lib/config";
+import { TokenAddress } from "@/components/TokenAddress";
 import { WalletButton } from "@/components/WalletButton";
 
 const NAV = [
@@ -73,7 +74,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
   return (
     <div className="relative min-h-screen overflow-x-clip">
-      <div className="relative z-10 mx-auto max-w-6xl px-6 sm:px-10">
+      <div className="relative z-10 mx-auto flex min-h-screen max-w-6xl flex-col px-6 sm:px-10">
         <header className="pt-8 pb-2">
           <div className="flex items-center justify-between gap-4">
             <Link href="/" className="flex items-center gap-2.5">
@@ -107,7 +108,11 @@ export function Shell({ children }: { children: ReactNode }) {
           </div>
         )}
 
-        <main className="py-10 sm:py-14">{children}</main>
+        <main className="flex-1 py-10 sm:py-14">{children}</main>
+
+        <footer className="hairline flex justify-center border-t py-6">
+          <TokenAddress />
+        </footer>
       </div>
     </div>
   );
