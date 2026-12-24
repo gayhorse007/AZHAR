@@ -3,11 +3,12 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { createPublicClient, http, type PublicClient } from "viem";
-import { createActivityFeed, robinhoodChain, type ActivityFeed, type ActivitySnapshot } from "@azhar/sdk";
+import { createActivityFeed, robinhoodChain, type ActivityFeed, type ActivityScoreboard, type ActivitySnapshot } from "@azhar/sdk";
 import { API_URL, RPC_URL, VAULT } from "./config";
 
 export const ACTIVITY_REFRESH_MS = 25_000;
-export type Activity = ActivitySnapshot & { stale?: boolean };
+/** `scoreboard` is missing when the API is still on a build from before it existed. */
+export type Activity = Omit<ActivitySnapshot, "scoreboard"> & { scoreboard?: ActivityScoreboard; stale?: boolean };
 
 let feed: ActivityFeed | undefined;
 

@@ -77,7 +77,7 @@ Protocol-owned liquidity per SKU: accrued fees, seeding threshold, deployed amou
 
 ### GET /api/transactions?action=mint&limit=50
 
-Recent `CreditVault` events decoded from the chain, newest first. `action` is optional (`mint`, `redeem`, `gpu_spend`, `pol`); `limit` is 1 to 200, default 50. Each item has `action`, `event`, `sku`, `wallet`, `usdg`, `credits` and `feeUsdg` (base units), `vendor`, `txHash`, `blockNumber`, `timestamp` (unix seconds) and `explorerUrl`. Cached for 10 seconds; `stale: true` means the last chain read failed and older data is shown.
+Recent `CreditVault` events decoded from the chain, newest first. `action` is optional (`mint`, `redeem`, `gpu_spend`, `pol`); `limit` is 1 to 200, default 50. Each item has `action`, `event`, `sku`, `wallet`, `usdg`, `credits` and `feeUsdg` (base units), `vendor`, `txHash`, `blockNumber`, `timestamp` (unix seconds) and `explorerUrl`. `scoreboard` holds all-time totals from the vault's deployment block, unaffected by `action` and `limit`: `confirmedTxs` (transactions that emitted any vault event), `creditVaultTxs` (mints + redemptions + GPU spends), `mints` and `redemptions` (`count`, `usdgTotal`), `vendorSpends` (`count`, `byVendor`) and `polAccruedUsdg`. USDG totals are base units. Cached for 15 seconds; `stale: true` means the last chain read failed and older data is shown.
 
 ### GET /api/v1/gpu/offers?provider=texel|latens&sku=AION
 

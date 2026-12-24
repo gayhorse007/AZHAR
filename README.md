@@ -176,7 +176,7 @@ The tools are `list_credits`, `get_credit_quote`, `list_gpu_offers`, `prepare_mi
 
 `apps/web` is a static export (`output: "export"`) with six pages: Dashboard, Mint / Redeem, Redeem for GPU, Liquidity / POL, Activity, and Docs. It reads the chain through the connected wallet's RPC or the public RPC, and every write is signed by the user's wallet. Set `NEXT_PUBLIC_CREDIT_VAULT` before `next build`.
 
-The Activity page and the dashboard strip show decoded `CreditVault` events (mints, redemptions, GPU spends, POL) and refresh every 25 seconds. A static export has no server routes, so the cached `GET /api/transactions` route lives in `apps/api`; without `NEXT_PUBLIC_API_URL` the page reads the public RPC directly. Both use `createActivityFeed` from the SDK.
+The Activity page and the dashboard strip show decoded `CreditVault` events (mints, redemptions, GPU spends, POL) and refresh every 25 seconds. The Activity page opens with a scoreboard of all-time totals, counted from the vault's deployment block and returned as `scoreboard` with the same feed. A static export has no server routes, so the cached `GET /api/transactions` route lives in `apps/api`; without `NEXT_PUBLIC_API_URL` the page reads the public RPC directly. Both use `createActivityFeed` from the SDK.
 
 Live site: https://www.azhar.trade (Vercel), with the API at https://api.azhar.trade (Railway). Mirror: https://gayhorse007.github.io/AZHAR/ (GitHub Pages, deployed by `.github/workflows/pages.yml` on every push that touches the web app or SDK). For a sub-path host set `PAGES_BASE_PATH` (for example `/AZHAR`) at build time. `scripts/flatten-segments.mjs` runs after `next build` so plain static hosts serve the prefetch files that in-app navigation requests.
 

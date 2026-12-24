@@ -35,6 +35,17 @@ body {
   @apply rounded-xl border border-white/90 bg-white/60 p-4 ring-1 ring-ink/[0.06] backdrop-blur-md;
 }
 
+.score-card {
+  @apply min-w-0 rounded-3xl border border-ink/[0.09] bg-white/[0.68] p-6 backdrop-blur-xl
+    shadow-[0_12px_40px_rgba(25,53,70,0.06),inset_0_1px_0_rgba(255,255,255,0.9)];
+}
+
+/* Brand gradient text: ocean, cobalt, arctic */
+@utility text-brand {
+  @apply inline-block bg-clip-text text-transparent;
+  background-image: linear-gradient(90deg, #065b98, #1b7fdc 55%, #0db8d3);
+}
+
 /* Soft diffused ambient wash, placed behind card grids (parent needs `relative isolate`). */
 .glow {
   @apply pointer-events-none absolute -z-10 blur-3xl;

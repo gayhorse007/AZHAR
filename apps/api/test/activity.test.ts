@@ -1,13 +1,21 @@
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
-import type { ActivityAction, ActivityItem, ActivitySnapshot } from "@azhar/sdk";
+import type { ActivityAction, ActivityItem, ActivityScoreboard, ActivitySnapshot } from "@azhar/sdk";
 import { createApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 
 const WEB = "https://azhar.example.app";
 const item = (action: ActivityAction, n: number) => ({ id: `0x${n}:0`, action, blockNumber: n }) as ActivityItem;
-const snap = (items: ActivityItem[]): ActivitySnapshot => ({ chainId: 4663, vault: "0x00000000000000000000000000000000000000aa", latestBlock: 9, updatedAt: 1, items });
+const scoreboard: ActivityScoreboard = {
+  confirmedTxs: 250,
+  creditVaultTxs: 240,
+  mints: { count: 130, usdgTotal: "9000000" },
+  redemptions: { count: 99, usdgTotal: "5000000" },
+  vendorSpends: { count: 11, byVendor: { texel: { count: 6, sku: "AION" }, latens: { count: 5, sku: "KYRO" } } },
+  polAccruedUsdg: "123456",
+};
+const snap = (items: ActivityItem[]): ActivitySnapshot => ({ chainId: 4663, vault: "0x00000000000000000000000000000000000000aa", latestBlock: 9, updatedAt: 1, items, scoreboard });
 
 let server: Server | undefined;
 afterEach(() => new Promise<void>((r) => (server ? server.close(() => r()) : r())));
@@ -26,12 +34,19 @@ describe("GET /api/transactions", () => {
     const [all, mints, one] = await Promise.all(["", "?action=mint", "?limit=1"].map((q) => fetch(url + q, { headers: { origin: WEB } })));
     expect(all!.status).toBe(200);
     expect(all!.headers.get("access-control-allow-origin")).toBe(WEB);
-    expect(all!.headers.get("cache-control")).toBe("public, max-age=10");
+    expect(all!.headers.get("cache-control")).toBe("public, max-age=15");
     expect(await all!.json()).toMatchObject({ chainId: 4663, stale: false, items: [{ blockNumber: 3 }, { blockNumber: 2 }, { blockNumber: 1 }] });
     expect(((await mints!.json()) as ActivitySnapshot).items.map((i) => i.blockNumber)).toEqual([3, 1]);
     expect(((await one!.json()) as ActivitySnapshot).items).toHaveLength(1);
     expect(reads).toBe(1);
     expect(logs[0]).toMatch(/^GET \/api\/transactions 200/);
+  });
+
+  it("returns all-time totals that filters and limits do not change", async () => {
+    const { url } = await start(async () => snap([item("mint", 3), item("redeem", 2)]));
+    for (const q of ["", "?action=pol", "?limit=1"]) {
+      expect(((await (await fetch(url + q)).json()) as ActivitySnapshot).scoreboard).toEqual(scoreboard);
+    }
   });
 
   it("rejects bad parameters, methods and origins", async () => {
@@ -70,7 +85,9 @@ describe("activity cache", () => {
     expect((await call()).stale).toBe(false);
     ok = false;
     expect((await call()).stale).toBe(false);
-    time = 10_000;
-    expect(await call()).toMatchObject({ stale: true, items: [{ blockNumber: 1 }] });
+    time = 14_999;
+    expect((await call()).stale).toBe(false);
+    time = 15_000;
+    expect(await call()).toMatchObject({ stale: true, items: [{ blockNumber: 1 }], scoreboard });
   });
 });

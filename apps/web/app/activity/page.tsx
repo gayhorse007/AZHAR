@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import type { ActivityAction } from "@azhar/sdk";
-import { ActivityRow, ActivitySkeleton, LiveDot } from "@/components/Activity";
+import { ActivityRow, ActivitySkeleton, LiveDot, Scoreboard } from "@/components/Activity";
 import { PageHeader } from "@/components/Shell";
 import { useActivity, useNow } from "@/lib/activity";
 import { VAULT } from "@/lib/config";
@@ -27,6 +27,8 @@ export default function ActivityPage() {
 
   return (
     <div>
+      <Scoreboard />
+
       <PageHeader title="Activity">
         Every mint, redemption, GPU spend and liquidity event from the CreditVault on Robinhood Chain.
       </PageHeader>

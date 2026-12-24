@@ -2,12 +2,12 @@
 
 import Link from "next/link";
 import { formatUnits } from "viem";
-import type { ActivityAction, ActivityItem } from "@azhar/sdk";
+import { getSku, type ActivityAction, type ActivityItem, type ActivityScoreboard, type VendorSpends } from "@azhar/sdk";
 import { SkuIcon } from "@/components/SkuIcon";
 import { VerificationPill } from "@/components/VerificationPill";
 import { useActivity, useNow } from "@/lib/activity";
 import { ATTESTA_ENABLED } from "@/lib/config";
-import { ago, short, utc } from "@/lib/format";
+import { ago, short, usd, utc } from "@/lib/format";
 
 const BADGE: Record<ActivityAction, { label: string; className: string }> = {
   mint: { label: "Mint", className: "bg-arctic/12 text-ocean" },
@@ -95,6 +95,84 @@ export function LiveDot({ ok }: { ok: boolean }) {
       <span className={`size-1.5 rounded-full ${ok ? "dot-pulse bg-arctic motion-reduce:animate-none" : "bg-amber-500"}`} />
       {ok ? "Live" : "Delayed"}
     </span>
+  );
+}
+
+const count = (n: number) => n.toLocaleString("en-US");
+const dollars = (base: string) => `$${usd(BigInt(base))}`;
+const exact = (base: string) => `${formatUnits(BigInt(base), 6)} USDG`;
+/** "6 TEXEL H100". The GPU is named only when every spend at that vendor used the same SKU. */
+const vendorCount = (name: string, v: VendorSpends) =>
+  `${count(v.count)} ${name}${v.sku ? ` ${getSku(v.sku).gpu.replace("NVIDIA ", "")}` : ""}`;
+
+interface ScoreCard {
+  label: string;
+  value: (s: ActivityScoreboard) => string;
+  sub: (s: ActivityScoreboard) => string;
+  /** Full-precision amount, shown on hover. */
+  title?: (s: ActivityScoreboard) => string;
+}
+
+const SCORE_CARDS: ScoreCard[] = [
+  { label: "Confirmed txs", value: (s) => count(s.confirmedTxs), sub: () => "Onchain agent activity" },
+  { label: "CreditVault txs", value: (s) => count(s.creditVaultTxs), sub: () => "Direct contract calls" },
+  {
+    label: "Mints",
+    value: (s) => count(s.mints.count),
+    sub: (s) => `${dollars(s.mints.usdgTotal)} USDG`,
+    title: (s) => exact(s.mints.usdgTotal),
+  },
+  {
+    label: "Redemptions",
+    value: (s) => count(s.redemptions.count),
+    sub: (s) => `${dollars(s.redemptions.usdgTotal)} USDG`,
+    title: (s) => exact(s.redemptions.usdgTotal),
+  },
+  {
+    label: "Vendor GPU spends",
+    value: (s) => count(s.vendorSpends.count),
+    sub: ({ vendorSpends: { byVendor } }) => `${vendorCount("Texel", byVendor.texel)} · ${vendorCount("LATENS", byVendor.latens)}`,
+  },
+  {
+    label: "POL accrued",
+    value: (s) => dollars(s.polAccruedUsdg),
+    sub: () => "USDG protocol liquidity",
+    title: (s) => exact(s.polAccruedUsdg),
+  },
+];
+
+/** All-time vault totals. Shares the feed's query, so both refresh together. */
+export function Scoreboard() {
+  const { data, isPending } = useActivity();
+  const s = data?.scoreboard;
+  return (
+    <section className="mb-14" aria-labelledby="scoreboard" aria-busy={isPending}>
+      <span className="inline-flex items-center gap-2 rounded-full border border-ink/[0.09] bg-white/[0.68] px-3.5 py-1.5 font-mono text-[11px] font-medium tracking-[0.08em] text-ink uppercase backdrop-blur-xl">
+        <span className="dot" aria-hidden />
+        AZHAR · Robinhood Chain
+      </span>
+      <h2 id="scoreboard" className="display mt-4 text-4xl font-bold text-ink sm:text-5xl">
+        live <span className="text-brand pb-1">scoreboard.</span>
+      </h2>
+      <div className="relative isolate mt-8">
+        <div className="glow" aria-hidden />
+        <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {SCORE_CARDS.map((c, i) => (
+            <div key={c.label} className="score-card" title={s && c.title?.(s)}>
+              <dt className="font-mono text-[11px] font-medium tracking-[0.08em] text-mute uppercase">{c.label}</dt>
+              <dd className="mt-4">
+                <span className="num display flex h-12 items-center text-[2.75rem] leading-none font-bold text-ink">
+                  {s ? <span className={i === 0 ? "text-brand" : ""}>{c.value(s)}</span> : isPending ? <span className="skeleton h-9 w-24" /> : "—"}
+                </span>
+                <span className="mt-3 flex h-4 items-center font-mono text-[11px] leading-4 tracking-[0.04em] whitespace-nowrap text-mute uppercase">
+                  {s ? c.sub(s) : isPending ? <span className="skeleton h-3 w-36" /> : "Unavailable right now"}
+                </span>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+    </section>
   );
 }
 

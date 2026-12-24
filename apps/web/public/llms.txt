@@ -10,7 +10,7 @@ Amounts in requests are decimal strings (USDG has 6 decimals, credits 18). Respo
 - [Vaults](https://api.azhar.trade/api/v1/vaults): GET, live supply, reserve, backing per credit, fee, POL and Uniswap state for every credit
 - [Quote](https://api.azhar.trade/api/v1/quote?action=mint&sku=AION&amount=100): GET `action=mint|redeem|swap&sku=AION&amount=100[&direction=buy|sell]`; redeem answers 409 `no_supply` until credits exist
 - [POL](https://api.azhar.trade/api/v1/pol): GET, protocol-owned liquidity and Uniswap v3 positions
-- [Recent activity](https://api.azhar.trade/api/transactions): GET `[action=mint|redeem|gpu_spend|pol][&limit=50]`, decoded vault events, newest first
+- [Recent activity](https://api.azhar.trade/api/transactions): GET `[action=mint|redeem|gpu_spend|pol][&limit=50]`, decoded vault events, newest first, plus all-time totals in `scoreboard`
 - [GPU offers](https://api.azhar.trade/api/v1/gpu/offers?provider=texel&sku=AION): GET `provider=texel|latens&sku=AION`, normalized offers with hourly USD prices
 - POST /api/v1/tx/mint `{ sku, usdgIn, recipient, slippageBps? }`: unsigned mint plus USDG approval
 - POST /api/v1/tx/redeem `{ sku, credits, recipient, slippageBps?, vendor? }`: unsigned redeem; USDG goes to the sender
