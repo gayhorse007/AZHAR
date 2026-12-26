@@ -4,6 +4,16 @@
   "installCommand": "pnpm install --frozen-lockfile",
   "buildCommand": "pnpm --filter @azhar/sdk build && pnpm --filter @azhar/web build",
   "outputDirectory": "apps/web/out",
+  "rewrites": [
+    {
+      "source": "/.well-known/x402",
+      "destination": "https://api.azhar.trade/.well-known/x402"
+    },
+    {
+      "source": "/.well-known/x402/",
+      "destination": "https://api.azhar.trade/.well-known/x402"
+    }
+  ],
   "headers": [
     {
       "source": "/(.*)",

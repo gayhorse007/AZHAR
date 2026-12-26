@@ -629,7 +629,7 @@ export async function handleAgent(
   const path = url.pathname;
 
   if (DISCOVERY_PATHS.has(path)) {
-    if (method !== "GET") throw new HttpError(405, "Method not allowed");
+    if (method !== "GET" && method !== "HEAD") throw new HttpError(405, "Method not allowed");
     return send(res, 200, manifest(await creditAddresses(deps), { origin: publicOrigin(req), mcpAuthRequired: opts.mcpAuthRequired, verifications: Boolean(opts.attesta) }));
   }
 

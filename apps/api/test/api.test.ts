@@ -393,6 +393,11 @@ describe("agent api", () => {
       expect(m.mcp.local).toEqual({ command: "npx", args: ["-y", "azhar-mcp"] });
       expect(m.payments[0].payTo).toBe(ADDRESSES.texelCredits);
       expect(m.endpoints.map((e: { path: string }) => e.path)).toContain("/api/v1/tx/mint");
+
+      const head = await fetch(`${base}${p}`, { method: "HEAD" });
+      expect(head.status).toBe(200);
+      expect(head.headers.get("content-type")).toMatch(/^application\/json/);
+      expect((await fetch(`${base}${p}`, { method: "POST" })).status).toBe(405);
     }
   });
 
