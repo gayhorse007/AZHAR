@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -336,6 +337,16 @@ describe("agent api", () => {
   afterAll(async () => {
     await stop(server);
     await stop(emptyServer);
+  });
+
+  it("keeps the trust section identical in both llms files", async () => {
+    const section = (f: string) => /## Trust & POL mechanics\r?\n[\s\S]*?(?=\r?\n## )/.exec(readFileSync(new URL(`../../web/public/${f}`, import.meta.url), "utf8"))?.[0];
+    const text = section("llms.txt");
+    expect(text).toContain("MAX_FEE_BPS");
+    expect(section("llms-full.txt")).toBe(text);
+    const served = await (await fetch(`${base}/llms.txt`)).text();
+    expect(served).toContain(text);
+    expect(served).toContain("https://www.azhar.trade/.well-known/x402");
   });
 
   it("serves llms.txt as plain text", async () => {

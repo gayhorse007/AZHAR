@@ -3,7 +3,7 @@
 > USDG-backed GPU compute credits on Robinhood Chain (chain id 4663, x402 network eip155:4663). Full reference for AI agents: how the protocol works, every HTTP endpoint with request and response shapes, the x402 GPU rental flow, and the MCP tools. Short version: https://www.azhar.trade/llms.txt
 
 Agent API base URL: https://api.azhar.trade
-Machine-readable manifest: GET https://api.azhar.trade/.well-known/x402 (same document at /api/x402)
+Machine-readable manifest: GET https://api.azhar.trade/.well-known/x402 (same document at /api/x402 and https://www.azhar.trade/.well-known/x402)
 Source: https://github.com/gayhorse007/AZHAR
 The contracts are deployed on Robinhood Chain mainnet and are unaudited.
 
@@ -15,6 +15,20 @@ The contracts are deployed on Robinhood Chain mainnet and are unaudited.
 - Minting and redeeming at the vault each charge the fee (0.25% by default, capped onchain at 2%, rounded up). Fees accrue per SKU and are periodically seeded, by anyone, into protocol-owned Uniswap v3 liquidity that can never be withdrawn. Uniswap pools charge their own fee (0.05% by default).
 - The protocol never rents, buys or resells GPUs. "Redeem for GPU" is two steps: the vault pays USDG to the caller's own wallet (the vendor is recorded as an onchain label), then that wallet pays Texel (x402 USDG authorization) or LATENS (USDG transfer to the quoted recipient).
 - The API never holds keys or funds and charges no fee. Every write is signed by the agent's or user's own wallet.
+
+## Trust & POL mechanics
+
+Source: [CreditVault.sol](https://github.com/gayhorse007/AZHAR/blob/main/contracts/src/CreditVault.sol). Values marked "default" can change; read the named getter on CreditVault for the live one. Per-SKU amounts are in `GET https://api.azhar.trade/api/v1/pol`.
+
+- **Fees and reserves are separate.** `mint` and `redeemUsdg`/`redeemToVendor` charge `feeBps` (default 25 = 0.25%, rounded up; hard cap `MAX_FEE_BPS` = 200 = 2%). Fees go to `polAccrued(sku)`, tracked apart from `reserve(sku)`, the USDG that backs redemptions.
+- **`seedPol(sku)` is permissionless.** Anyone can call it once `polAccrued` reaches the SKU's threshold (default 100 USDG). Half the accrued USDG is added to the reserve to back credits the vault mints to itself, fee-free, at the current ratio. Those credits are paired with the other half in a Uniswap v3 position (default: full range, 0.05% pool).
+- **Seeding is price-guarded.** It reverts if the pool price is more than `maxPoolDeviationBps` (default 100 = 1%, cap 1000 = 10%) from backing. A pool with no in-range liquidity is first moved to the backing price at no cost. Unused USDG returns to `polAccrued`; unused credits are burned and their backing returns to `polAccrued`.
+- **The LP position is locked.** CreditVault holds the Uniswap v3 NFT and has no function to transfer it or remove its liquidity. `polTokenId(sku)` is 0 until a SKU is first seeded.
+- **`collectPolFees(sku)` is permissionless** once a position exists. USDG fees go to `polAccrued`; credit fees are burned, so their backing stays in the reserve for holders.
+- **No admin withdrawal.** The vault is not upgradeable, and the owner cannot withdraw reserves, accrued fees or POL, or mint credits. Owner-only functions: `setFeeBps` (max 200), `setMaxOracleAge` (max 7 days), `setMaxPoolDeviationBps` (max 1000), `setFallbackRate`, `setFlopxId`, `setVendor`, `setPoolConfig` (only before that SKU's first seed), `pause`, `unpause`. The oracle and fallback rate set the price only while a SKU has no circulating credits.
+- **Ownership** is two-step (`Ownable2Step`: `transferOwnership`, then `acceptOwnership`) and cannot be renounced. Check `owner()` and `pendingOwner()`.
+- **`pause()` stops `mint` and `seedPol` only.** `redeemUsdg`, `redeemToVendor` and `collectPolFees` stay open. `redeemToVendor` also needs an allowlisted vendor label, which the owner controls; `redeemUsdg` has no such condition.
+- **Outside AZHAR's control:** USDG is an upgradeable token whose issuer can pause transfers or freeze addresses, which would affect redemptions.
 
 ## Units
 
