@@ -54,14 +54,30 @@ export async function listLatensOffers(query: LatensOfferQuery, fetchImpl: Fetch
   return res.json();
 }
 
-/** Offers for every LATENS model name mapped to a SKU. */
+/**
+ * Offers for every LATENS model name mapped to a SKU. LATENS matches model names loosely, so rows that a SKU cannot
+ * use are dropped: other chips (a search for H200 also returns GH200), multi-GPU machines (`execute` orders exactly
+ * one GPU) and repeats of an offer already listed under another model name.
+ */
 export async function listLatensOffersForSku(
   sku: SkuInput,
   opts: Omit<LatensOfferQuery, "model"> = {},
   fetchImpl: FetchLike = fetch,
 ): Promise<{ model: string; offers: unknown }[]> {
-  const models = getSku(sku).latensModels;
-  return Promise.all(models.map(async (model) => ({ model, offers: await listLatensOffers({ ...opts, model }, fetchImpl) })));
+  const { gpu, latensModels } = getSku(sku);
+  const lists = await Promise.all(latensModels.map((model) => listLatensOffers({ ...opts, model }, fetchImpl)));
+  const chip = new RegExp(`(?<![a-z0-9])${gpu.replace(/^NVIDIA\s+/, "")}`, "i");
+  const seen = new Set<unknown>();
+  return latensModels.map((model, i) => {
+    const offers = lists[i] as { data?: unknown } | null;
+    if (!Array.isArray(offers?.data)) return { model, offers };
+    const data = (offers.data as Record<string, unknown>[]).filter((o) => {
+      if (seen.has(o.id) || Number(o.gpu_count ?? 1) !== 1 || !chip.test(String(o.gpu_model ?? ""))) return false;
+      seen.add(o.id);
+      return true;
+    });
+    return { model, offers: { ...offers, count: data.length, data } };
+  });
 }
 
 export async function getLatensStatus(fetchImpl: FetchLike = fetch): Promise<{

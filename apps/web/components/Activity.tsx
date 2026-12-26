@@ -114,8 +114,8 @@ interface ScoreCard {
 }
 
 const SCORE_CARDS: ScoreCard[] = [
-  { label: "Confirmed txs", value: (s) => count(s.confirmedTxs), sub: () => "Onchain agent activity" },
-  { label: "CreditVault txs", value: (s) => count(s.creditVaultTxs), sub: () => "Direct contract calls" },
+  { label: "Confirmed txs", value: (s) => count(s.confirmedTxs), sub: () => "All vault transactions" },
+  { label: "CreditVault txs", value: (s) => count(s.creditVaultTxs), sub: () => "Mints, redemptions, GPU spends" },
   {
     label: "Mints",
     value: (s) => count(s.mints.count),

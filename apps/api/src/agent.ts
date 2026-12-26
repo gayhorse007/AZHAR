@@ -274,11 +274,17 @@ export function manifest(credits: Record<string, Address> | null, opts: Manifest
             auth: {
               type: "bearer",
               header: "Authorization",
-              note: "This server requires Authorization: Bearer <token>; ask its operator for a token. Without one, run the same tools locally: npx -y azhar-mcp",
+              note: "This server requires Authorization: Bearer <token>; ask its operator for a token. Without one, run the same tools locally (see mcp.local).",
             },
           }
         : {}),
-      local: { command: "npx", args: ["-y", "azhar-mcp"] },
+      // Not `npx azhar-mcp`: the package is unpublished, so whoever claimed that npm name could run code on agents' machines.
+      local: {
+        command: "node",
+        args: ["packages/mcp/dist/index.js"],
+        source: "https://github.com/gayhorse007/AZHAR",
+        note: "Build from a checkout of source first: pnpm install, pnpm --filter @azhar/sdk build, pnpm --filter azhar-mcp build. Not on npm yet.",
+      },
     },
     amounts: "Decimal strings in requests (USDG 6 decimals, credits 18). Responses give base units as strings.",
   };

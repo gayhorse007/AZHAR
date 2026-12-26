@@ -6,6 +6,8 @@ import { useAccount, useWalletClient } from "wagmi";
 import { parseUnits, type Address, type Hex } from "viem";
 import {
   ADDRESSES,
+  TEXEL_MAX_MINUTES,
+  TEXEL_MIN_MINUTES,
   buildRedeemToVendor,
   formatSshCommand,
   generateSshKeypair,
@@ -30,6 +32,13 @@ import { API_URL } from "@/lib/config";
 import { credits, usd } from "@/lib/format";
 import { parseLatensOffers } from "@/lib/latens";
 
+const MINUTES_RANGE = `${TEXEL_MIN_MINUTES}–${TEXEL_MAX_MINUTES}`;
+
+/** Whole number within the limits; anything unreadable becomes the minimum. */
+function clampInt(text: string, min: number, max: number): number {
+  return Math.min(max, Math.max(min, Math.round(Number(text)) || min));
+}
+
 function downloadText(name: string, text: string) {
   const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
   const a = document.createElement("a");
@@ -43,11 +52,14 @@ export default function RedeemForGpu() {
   const [sku, setSku] = useState<SkuSymbol>("AION");
   const [vendor, setVendor] = useState<"texel" | "latens">("texel");
   const [gpu, setGpu] = useState("");
-  const [minutes, setMinutes] = useState(60);
+  // Kept as typed; the value used is clamped, and the box shows it once you leave the field.
+  const [minutesText, setMinutesText] = useState("60");
+  const minutes = clampInt(minutesText, TEXEL_MIN_MINUTES, TEXEL_MAX_MINUTES);
   const [sshKey, setSshKey] = useState("");
   const [privateKey, setPrivateKey] = useState<string | null>(null);
-  const [creditsIn, setCreditsIn] = useState("");
-  const [capUsdg, setCapUsdg] = useState("");
+  // What the user typed; null follows the suggestion for the current choice.
+  const [creditsEdit, setCreditsEdit] = useState<string | null>(null);
+  const [capEdit, setCapEdit] = useState<string | null>(null);
   const [status, setStatus] = useState("");
   const [redeemTx, setRedeemTx] = useState<Hex | null>(null);
   // Kept in memory only: the instance id is a read capability.
@@ -55,7 +67,8 @@ export default function RedeemForGpu() {
   const [instance, setInstance] = useState<TexelInstance | null>(null);
   const [latensModel, setLatensModel] = useState("");
   const [latensOfferId, setLatensOfferId] = useState<string | undefined>(undefined);
-  const [latensHours, setLatensHours] = useState(1);
+  const [latensHoursText, setLatensHoursText] = useState("1");
+  const latensHours = clampInt(latensHoursText, 1, Number.MAX_SAFE_INTEGER);
 
   const { address } = useAccount();
   const { data: walletClient } = useWalletClient();
@@ -87,17 +100,25 @@ export default function RedeemForGpu() {
   const selected = texel.data?.find((g) => g.id === gpu);
   const estUsdg = useMemo(() => {
     if (vendor === "texel") return selected ? (texelX402RatePerHour(selected.rateCreditsPerHour) * BigInt(minutes)) / 60n : 0n;
-    return 0n;
-  }, [selected, minutes, vendor]);
+    // The chosen offer, or the cheapest open one for the model when none is chosen (rows are sorted by price).
+    const offer = latensOffers.find((o) => (latensOfferId ? o.id === latensOfferId : o.available && o.model === latensModel));
+    return offer ? BigInt(Math.ceil(offer.pricePerHourUsd * latensHours * 1e6)) : 0n;
+  }, [selected, minutes, vendor, latensOffers, latensOfferId, latensModel, latensHours]);
 
-  // Suggest enough credits to cover the estimate after the redemption fee (+2% buffer).
-  useEffect(() => {
-    if (!state || estUsdg === 0n || state.backingPerCredit === 0n) return;
+  // Suggest enough credits to cover the estimate after the redemption fee (+2% buffer), and a cap 5% above it.
+  const suggested = useMemo(() => {
+    if (!state || estUsdg === 0n || state.backingPerCredit === 0n) return { credits: "", cap: "" };
     const gross = (estUsdg * 10_000n * 102n) / (BigInt(10_000 - state.feeBps) * 100n);
     const shares = (gross * 10n ** 18n) / state.backingPerCredit + 1n;
-    setCreditsIn((Number(shares) / 1e18).toFixed(6));
-    setCapUsdg(((Number(estUsdg) * 1.05) / 1e6).toFixed(2));
+    return { credits: (Number(shares) / 1e18).toFixed(6), cap: ((Number(estUsdg) * 1.05) / 1e6).toFixed(2) };
   }, [estUsdg, state]);
+  const creditsIn = creditsEdit ?? suggested.credits;
+  const capUsdg = capEdit ?? suggested.cap;
+  // Typed amounts belong to one choice of GPU and duration. Refreshed prices or vault data never replace them.
+  useEffect(() => {
+    setCreditsEdit(null);
+    setCapEdit(null);
+  }, [sku, vendor, gpu, minutes, latensOfferId, latensModel, latensHours]);
 
   const shares = (() => {
     try {
@@ -106,9 +127,11 @@ export default function RedeemForGpu() {
       return 0n;
     }
   })();
+  // The contract preview extrapolates past the reserve, but such a redemption always reverts.
+  const exceedsSupply = !!state && !noSupply && shares > state.supply;
   const preview = useQuery({
     queryKey: ["gpu-redeem", sku, shares.toString()],
-    enabled: !!cfg && shares > 0n && !noSupply,
+    enabled: !!cfg && shares > 0n && !noSupply && !exceedsSupply,
     queryFn: () => quoteRedeem(sku, shares, cfg!),
   });
 
@@ -123,7 +146,7 @@ export default function RedeemForGpu() {
       : null;
 
   async function step1() {
-    if (!cfg || !preview.data) return;
+    if (!cfg || !preview.data || exceedsSupply) return;
     try {
       setStatus("Redeeming credits to your wallet…");
       const vendorAddr = vendor === "texel" ? ADDRESSES.texelCredits : ADDRESSES.latensEscrow;
@@ -252,15 +275,16 @@ export default function RedeemForGpu() {
                   <span className="label block">Duration (min)</span>
                   <input
                     className="input num w-28 py-1.5"
-                    placeholder="10–1440"
+                    placeholder={MINUTES_RANGE}
                     aria-describedby="duration-help"
                     type="number"
-                    min={10}
-                    max={1440}
-                    value={minutes}
-                    onChange={(e) => setMinutes(Math.min(1440, Math.max(10, Number(e.target.value))))}
+                    min={TEXEL_MIN_MINUTES}
+                    max={TEXEL_MAX_MINUTES}
+                    value={minutesText}
+                    onChange={(e) => setMinutesText(e.target.value)}
+                    onBlur={() => setMinutesText(String(minutes))}
                   />
-                  <span id="duration-help" className="block text-[11px] text-mute">10–1440</span>
+                  <span id="duration-help" className="block text-[11px] text-mute">{MINUTES_RANGE}</span>
                 </label>
               </div>
 
@@ -364,9 +388,22 @@ export default function RedeemForGpu() {
                 </label>
                 <label className="space-y-1.5">
                   <span className="label">Duration (hours)</span>
-                  <input className="input num" type="number" min={1} value={latensHours} onChange={(e) => setLatensHours(Number(e.target.value))} />
+                  <input
+                    className="input num"
+                    type="number"
+                    min={1}
+                    value={latensHoursText}
+                    onChange={(e) => setLatensHoursText(e.target.value)}
+                    onBlur={() => setLatensHoursText(String(latensHours))}
+                  />
                 </label>
               </div>
+              {estUsdg > 0n && (
+                <div className="num text-sm text-mute">
+                  Estimated cost <span className="font-semibold text-ink">${usd(estUsdg, 4)} USDG</span> (the live LATENS quote
+                  is authoritative)
+                </div>
+              )}
             </div>
           )}
 
@@ -411,24 +448,30 @@ export default function RedeemForGpu() {
           <div className="grid gap-5 border-t border-ink/[0.08] pt-6 sm:grid-cols-3">
             <label className="space-y-1.5">
               <span className="label">Credits to redeem</span>
-              <input className="input num" value={creditsIn} onChange={(e) => setCreditsIn(e.target.value)} />
+              <input className="input num" value={creditsIn} onChange={(e) => setCreditsEdit(e.target.value)} />
             </label>
             <div className="glass-sub !py-3">
               <Stat
                 label="USDG to your wallet"
-                value={noSupply ? "—" : preview.data ? `$${usd(preview.data.vault.usdgOut, 4)}` : "—"}
-                sub={noSupply ? undefined : preview.data ? `fee $${usd(preview.data.vault.fee, 4)}` : undefined}
+                value={noSupply || exceedsSupply ? "—" : preview.data ? `$${usd(preview.data.vault.usdgOut, 4)}` : "—"}
+                sub={noSupply || exceedsSupply ? undefined : preview.data ? `fee $${usd(preview.data.vault.fee, 4)}` : undefined}
               />
             </div>
             <label className="space-y-1.5">
               <span className="label">Max vendor payment (USDG)</span>
-              <input className="input num" value={capUsdg} onChange={(e) => setCapUsdg(e.target.value)} />
+              <input className="input num" value={capUsdg} onChange={(e) => setCapEdit(e.target.value)} />
             </label>
           </div>
 
-          {noSupply && <ZeroSupplyNote />}
+          {noSupply && <SupplyNote>No {sku} in circulation right now. Mint first.</SupplyNote>}
+          {exceedsSupply && (
+            <SupplyNote>
+              Only {credits(state?.supply)} {sku} are in circulation, less than this redemption needs. Choose a shorter rental
+              or mint more first.
+            </SupplyNote>
+          )}
           <div className="grid gap-3 md:grid-cols-2">
-            <StepButton n={1} done={!!redeemTx} disabled={!address || noSupply || !preview.data || shares === 0n} onClick={step1}>
+            <StepButton n={1} done={!!redeemTx} disabled={!address || noSupply || exceedsSupply || !preview.data || shares === 0n} onClick={step1}>
               {noSupply ? "No credits to redeem" : `Redeem ${credits(shares)} ${sku} to wallet`}
             </StepButton>
             <StepButton
@@ -553,11 +596,11 @@ function OfferRow(props: {
   );
 }
 
-function ZeroSupplyNote() {
+function SupplyNote({ children }: { children: ReactNode }) {
   return (
     <div className="flex items-center gap-2.5 rounded-xl border border-ink/10 bg-white/70 px-4 py-2.5 text-sm text-mute">
       <span className="size-1.5 shrink-0 rounded-full bg-mute" />
-      No credits in circulation yet — mint first.
+      <span>{children}</span>
     </div>
   );
 }

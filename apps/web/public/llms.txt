@@ -22,7 +22,7 @@ Transaction responses: `{ chainId, to, data, value, description, approvalTx?, st
 
 ## MCP
 
-- Local stdio server: `{ "mcpServers": { "azhar": { "command": "npx", "args": ["-y", "azhar-mcp"] } } }` (npm package `azhar-mcp`; until it is published, build `packages/mcp` from GitHub and run `node packages/mcp/dist/index.js`)
+- Local stdio server, built from https://github.com/gayhorse007/AZHAR (`pnpm install`, `pnpm --filter @azhar/sdk build`, `pnpm --filter azhar-mcp build`): `{ "mcpServers": { "azhar": { "command": "node", "args": ["/path/to/AZHAR/packages/mcp/dist/index.js"] } } }`. It is not on npm yet: do not install a package of that name from npm.
 - Remote: https://api.azhar.trade/mcp, Streamable HTTP, POST only, `Authorization: Bearer <token>` from the operator
 - Tools: list_credits, get_credit_quote, list_gpu_offers, prepare_mint, prepare_redeem_usdg, prepare_redeem_compute, launch_texel_gpu, check_texel_instance, launch_latens_gpu, seed_pol
 - Tools return unsigned transactions unless AGENT_PRIVATE_KEY is set, the call passes confirm=true, and the amount is within AGENT_MAX_SPEND_USDG (default 25)

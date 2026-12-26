@@ -10,7 +10,7 @@ const manrope = Manrope({ subsets: ["latin"], weight: ["400", "500", "600", "700
 const mono = JetBrains_Mono({ subsets: ["latin"], weight: ["400", "500"], variable: "--font-jetbrains", display: "swap" });
 
 export const metadata: Metadata = {
-  title: "Azhar Compute Credits",
+  title: { default: "Azhar Compute Credits", template: "%s · Azhar Compute Credits" },
   description: "USDG-backed GPU compute credits on Robinhood Chain: AION (H100), KYRO (H200), ORBI (A100), LUMA (L40S).",
 };
 

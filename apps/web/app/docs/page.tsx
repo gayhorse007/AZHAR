@@ -1,7 +1,10 @@
+import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { ADDRESSES } from "@azhar/sdk";
 import { API_URL, VAULT } from "@/lib/config";
 import { AddressLink } from "@/components/AddressLink";
+
+export const metadata: Metadata = { title: "Docs" };
 
 const EXPLORER = "https://robinhoodchain.blockscout.com/address/";
 
@@ -63,7 +66,8 @@ export default function Docs() {
           </p>
           <p>
             The first mint of a SKU is priced at the FLOPX reference price (USD per GPU-hour), so one credit starts at about
-            one GPU-hour. After that the oracle is never used for pricing.
+            one GPU-hour. While credits are in circulation the oracle is not used for pricing. If every circulating credit is
+            redeemed, the next mint is priced at the reference price again.
           </p>
         </Section>
 
@@ -142,7 +146,7 @@ export default function Docs() {
               <>The CreditVault and credit contracts are <b>unaudited</b>.</>,
               "Credits do not guarantee any number of GPU-hours. Their USDG value is fixed by the reserve; their GPU value floats.",
               "GPU vendors are independent offchain services. A vendor can be unavailable, change prices, or fail to provision after you pay it.",
-              "FLOPX is a single-updater oracle and is used only to price the first mint of each credit.",
+              "FLOPX is a single-updater oracle and is used only to price a mint when none of that credit is in circulation.",
               "USDG is an issuer-controlled token. Freezes, pauses or upgrades by its issuer would affect the vault.",
               "Uniswap prices are set by traders and can differ from vault backing. Check the route hint before swapping.",
               "The owner can pause new mints and POL seeding, but cannot block redemptions or take reserves.",

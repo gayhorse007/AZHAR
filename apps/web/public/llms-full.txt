@@ -11,7 +11,7 @@ The contracts are deployed on Robinhood Chain mainnet and are unaudited.
 
 - Four ERC-20 credits each track one GPU class: AION (NVIDIA H100), KYRO (NVIDIA H200), ORBI (NVIDIA A100), LUMA (NVIDIA L40S). Each has its own USDG reserve inside the CreditVault.
 - A credit is a pro-rata claim on its reserve, not a fixed number of GPU-hours. Redeeming `amount` credits pays `amount × reserve ÷ supply` USDG minus the fee. If GPU prices rise, a credit buys fewer GPU-hours; if they fall, it buys more. Price moves cannot make the vault insolvent.
-- The first mint of a SKU is priced at the FLOPX reference price (USD per GPU-hour), so one credit starts at about one GPU-hour. After that the oracle is never used for pricing.
+- The first mint of a SKU is priced at the FLOPX reference price (USD per GPU-hour), so one credit starts at about one GPU-hour. Once a SKU has credits in circulation the oracle is not used for pricing. If every circulating credit is redeemed, the next mint is priced at the reference price again.
 - Minting and redeeming at the vault each charge the fee (0.25% by default, capped onchain at 2%, rounded up). Fees accrue per SKU and are periodically seeded, by anyone, into protocol-owned Uniswap v3 liquidity that can never be withdrawn. Uniswap pools charge their own fee (0.05% by default).
 - The protocol never rents, buys or resells GPUs. "Redeem for GPU" is two steps: the vault pays USDG to the caller's own wallet (the vendor is recorded as an onchain label), then that wallet pays Texel (x402 USDG authorization) or LATENS (USDG transfer to the quoted recipient).
 - The API never holds keys or funds and charges no fee. Every write is signed by the agent's or user's own wallet.
@@ -55,7 +55,7 @@ GET /.well-known/x402
                  "headers": { "challenge": "PAYMENT-REQUIRED", "payment": "PAYMENT-SIGNATURE", "receipt": "PAYMENT-RESPONSE" } }],
   "endpoints": [{ "method": "GET", "path": "/api/v1/vaults" }],
   "mcp": { "url": "https://api.azhar.trade/mcp", "transport": "streamable-http", "method": "POST",
-           "auth": { "type": "bearer", "header": "Authorization" }, "local": { "command": "npx", "args": ["-y", "azhar-mcp"] } },
+           "auth": { "type": "bearer", "header": "Authorization" }, "local": { "command": "node", "args": ["packages/mcp/dist/index.js"], "source": "https://github.com/gayhorse007/AZHAR", "note": "…" } },
   "amounts": "Decimal strings in requests (USDG 6 decimals, credits 18). Responses give base units as strings."
 }
 ```
@@ -136,7 +136,7 @@ LATENS (backup vendor) uses its own flow through POST /api/latens/execute: the 4
 
 ## MCP server
 
-- npm package `azhar-mcp`, bin `azhar-mcp`, stdio. Config: `{ "mcpServers": { "azhar": { "command": "npx", "args": ["-y", "azhar-mcp"] } } }`. Until the package is published, build `packages/mcp` from GitHub and run `node packages/mcp/dist/index.js`.
+- Local stdio server, built from https://github.com/gayhorse007/AZHAR: `pnpm install`, `pnpm --filter @azhar/sdk build`, `pnpm --filter azhar-mcp build`. Config: `{ "mcpServers": { "azhar": { "command": "node", "args": ["/path/to/AZHAR/packages/mcp/dist/index.js"] } } }`. It is not on npm yet: do not install a package of that name from npm.
 - Remote: https://api.azhar.trade/mcp (Streamable HTTP, stateless, POST only, `Authorization: Bearer <token>` from the operator).
 - Environment: `RH_RPC_URL` (default https://rpc.mainnet.chain.robinhood.com), `CREDIT_VAULT` (default the mainnet vault), `AGENT_PRIVATE_KEY` (optional; enables sending), `AGENT_MAX_SPEND_USDG` (default 25).
 - Spending happens only when AGENT_PRIVATE_KEY is set, the call passes `confirm: true`, and the amount is within AGENT_MAX_SPEND_USDG. Otherwise tools return unsigned transactions.

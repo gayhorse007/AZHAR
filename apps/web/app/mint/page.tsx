@@ -26,6 +26,8 @@ import { VAULT } from "@/lib/config";
 import { useSdkConfig, useSendUnsigned, useVaultStates } from "@/lib/hooks";
 import { credits, usd } from "@/lib/format";
 
+const MAX_SLIPPAGE_BPS = 1000;
+
 function safeParse(v: string, decimals: number): bigint {
   try {
     return /^\d*\.?\d*$/.test(v) && v !== "" && v !== "." ? parseUnits(v, decimals) : 0n;
@@ -38,7 +40,9 @@ export default function MintRedeem() {
   const [sku, setSku] = useState<SkuSymbol>("AION");
   const [mode, setMode] = useState<"mint" | "redeem">("mint");
   const [amount, setAmount] = useState("100");
-  const [slippageBps, setSlippageBps] = useState(50);
+  const [slippageText, setSlippageText] = useState("50");
+  // True while the custom box is in use, so typing a preset value there does not clear it.
+  const [customSlippage, setCustomSlippage] = useState(false);
   const [status, setStatus] = useState<string>("");
   const { address } = useAccount();
   const cfg = useSdkConfig();
@@ -46,9 +50,15 @@ export default function MintRedeem() {
   const idx = getSku(sku).index;
   const skuState = useVaultStates().data?.[idx];
   // With nothing minted, previewRedeem divides by the virtual shares only and returns meaningless amounts.
-  const redeemBlocked = mode === "redeem" && !!skuState && (skuState.supply === 0n || skuState.reserve === 0n);
-
+  const noSupply = mode === "redeem" && !!skuState && (skuState.supply === 0n || skuState.reserve === 0n);
   const raw = safeParse(amount, mode === "mint" ? 6 : 18);
+  // The contract preview extrapolates past the reserve, but such a redemption always reverts.
+  const exceedsSupply = mode === "redeem" && !!skuState && !noSupply && raw > skuState.supply;
+  const redeemBlocked = noSupply || exceedsSupply;
+  const slippageOk = /^\d+$/.test(slippageText) && Number(slippageText) <= MAX_SLIPPAGE_BPS;
+  const slippageBps = slippageOk ? Number(slippageText) : null;
+  const minOut = (v?: bigint) => (v === undefined || slippageBps === null ? "—" : fmtOut(withSlippage(v, slippageBps)));
+
   const quote = useQuery({
     queryKey: ["quote", mode, sku, raw.toString()],
     enabled: !!cfg && raw > 0n && !redeemBlocked,
@@ -72,7 +82,7 @@ export default function MintRedeem() {
   const fmtOut = (v?: bigint) => (v === undefined ? "—" : outDecimals === 18 ? `${credits(v)} ${sku}` : `$${usd(v, 4)}`);
 
   async function run(route: "vault" | "uniswap") {
-    if (!address || !cfg || !q || raw === 0n) return;
+    if (!address || !cfg || !q || raw === 0n || slippageBps === null) return;
     try {
       if (route === "vault") {
         if (mode === "mint") {
@@ -116,7 +126,7 @@ export default function MintRedeem() {
 
   const balance = mode === "mint" ? usdgBal.data : creditBal.data;
   const inDecimals = mode === "mint" ? 6 : 18;
-  const presets = [25, 50, 100];
+  const presets = ["25", "50", "100"];
 
   return (
     <div>
@@ -173,11 +183,14 @@ export default function MintRedeem() {
               <button
                 key={p}
                 type="button"
-                aria-pressed={slippageBps === p}
+                aria-pressed={slippageText === p}
                 className={`num rounded-full px-3 py-1 text-xs font-semibold transition ${
-                  slippageBps === p ? "bg-ink text-white" : "bg-ink/[0.06] text-mute hover:text-ink"
+                  slippageText === p ? "bg-ink text-white" : "bg-ink/[0.06] text-mute hover:text-ink"
                 }`}
-                onClick={() => setSlippageBps(p)}
+                onClick={() => {
+                  setCustomSlippage(false);
+                  setSlippageText(p);
+                }}
               >
                 {p} bps
               </button>
@@ -187,20 +200,32 @@ export default function MintRedeem() {
                 className="input num w-20 rounded-full py-1 text-xs"
                 type="number"
                 min={0}
-                max={1000}
+                max={MAX_SLIPPAGE_BPS}
+                step={1}
+                aria-invalid={!slippageOk}
                 aria-label="Custom slippage in bps"
                 placeholder="Custom"
-                value={presets.includes(slippageBps) ? "" : slippageBps}
-                onChange={(e) => setSlippageBps(e.target.value === "" ? 50 : Number(e.target.value))}
+                value={presets.includes(slippageText) && !customSlippage ? "" : slippageText}
+                onChange={(e) => {
+                  setCustomSlippage(e.target.value !== "");
+                  setSlippageText(e.target.value === "" && !e.target.validity.badInput ? "50" : e.target.value);
+                }}
               />
               <span className="text-xs text-mute">bps</span>
             </label>
+            {!slippageOk && (
+              <span className="text-xs font-medium text-red-700" role="alert">
+                Enter a whole number from 0 to {MAX_SLIPPAGE_BPS}
+              </span>
+            )}
           </div>
 
           {redeemBlocked && (
             <div className="flex items-center gap-2.5 rounded-xl border border-ink/10 bg-white/70 px-4 py-2.5 text-sm text-mute">
               <span className="size-1.5 shrink-0 rounded-full bg-mute" />
-              No credits in circulation yet — mint first.
+              {noSupply
+                ? `No ${sku} in circulation right now. Mint first.`
+                : `Only ${credits(skuState?.supply)} ${sku} are in circulation. Enter a smaller amount.`}
             </div>
           )}
 
@@ -213,10 +238,10 @@ export default function MintRedeem() {
               detail={
                 redeemBlocked
                   ? undefined
-                  : `Fee ${q ? `$${usd(q.vault.fee, 4)}` : "—"} · min ${vaultOut !== undefined ? fmtOut(withSlippage(vaultOut, slippageBps)) : "—"}`
+                  : `Fee ${q ? `$${usd(q.vault.fee, 4)}` : "—"} · min ${minOut(vaultOut)}`
               }
             >
-              <button className="btn w-full" disabled={!address || redeemBlocked || !q || !vaultOut} onClick={() => run("vault")}>
+              <button className="btn w-full" disabled={!address || redeemBlocked || !q || !vaultOut || !slippageOk} onClick={() => run("vault")}>
                 {mode === "mint" ? "Mint at vault" : "Redeem at vault"}
               </button>
             </RouteCard>
@@ -227,13 +252,13 @@ export default function MintRedeem() {
               muted={!q?.uniswap}
               detail={
                 q?.uniswap
-                  ? `Pool fee ${(q.uniswap.fee / 10_000).toFixed(2)}% · min ${uniOut !== undefined ? fmtOut(withSlippage(uniOut, slippageBps)) : "—"}`
+                  ? `Pool fee ${(q.uniswap.fee / 10_000).toFixed(2)}% · min ${minOut(uniOut)}`
                   : undefined
               }
             >
               <button
                 className={`${q?.best === "uniswap" ? "btn" : "btn-outline"} w-full`}
-                disabled={!address || q?.best !== "uniswap"}
+                disabled={!address || q?.best !== "uniswap" || !slippageOk}
                 onClick={() => run("uniswap")}
               >
                 Swap via SwapRouter02

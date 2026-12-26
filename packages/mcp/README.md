@@ -10,6 +10,10 @@ amount is within `AGENT_MAX_SPEND_USDG`.
 
 ## Run
 
+These commands need the package on npm. It is not published yet: until then, build it from the repo
+(`pnpm install`, `pnpm --filter @azhar/sdk build`, `pnpm --filter azhar-mcp build`) and run
+`node packages/mcp/dist/index.js`.
+
 ```sh
 npx -y azhar-mcp            # stdio server
 npx -y azhar-mcp --help     # usage (printed to stderr; stdout is the MCP protocol)

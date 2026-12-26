@@ -33,6 +33,7 @@ import {
   setLatensApiBase,
   getLatensApiBase,
   listLatensOffers,
+  listLatensOffersForSku,
   redeemForLatens,
 } from "../src/index.js";
 
@@ -336,6 +337,18 @@ describe("latens api base", () => {
     }
     expect(getLatensApiBase()).toBe("https://latens.trade/api/v1/agent");
     expect(() => setLatensApiBase("ftp://x")).toThrow(/http/);
+  });
+
+  it("keeps only single-GPU LATENS offers of the SKU's own chip, once each", async () => {
+    const row = (id: string, gpu_model: string, gpu_count = 1) => ({ id, gpu_model, gpu_count, hourly_price_usd: 1 });
+    const reply = (rows: unknown[]) => (async () => new Response(JSON.stringify({ count: rows.length, data: rows }))) as unknown as typeof fetch;
+    const ids = (groups: { offers: unknown }[]) => groups.flatMap((g) => (g.offers as { data: { id: string }[] }).data.map((o) => o.id));
+
+    const kyro = await listLatensOffersForSku("KYRO", {}, reply([row("gh", "GH200"), row("nvl", "h200nvl PCIe"), row("one", "H200"), row("eight", "H200", 8)]));
+    expect(ids(kyro)).toEqual(["nvl", "one"]);
+    expect((kyro[0]!.offers as { count: number }).count).toBe(2);
+    // ORBI searches three model names that return the same offers.
+    expect(ids(await listLatensOffersForSku("ORBI", {}, reply([row("a", "A100 SXM"), row("b", "A100 PCIe")])))).toEqual(["a", "b"]);
   });
 
   it("refuses to pay when a proxy reports a treasury other than the pinned one", async () => {

@@ -401,7 +401,9 @@ describe("agent api", () => {
       expect(m.mcp.url).toBe(`${base}/mcp`);
       expect(m.mcp.transport).toBe("streamable-http");
       expect(m.mcp.auth).toBeUndefined();
-      expect(m.mcp.local).toEqual({ command: "npx", args: ["-y", "azhar-mcp"] });
+      expect(m.mcp.local).toMatchObject({ command: "node", args: ["packages/mcp/dist/index.js"] });
+      // Unpublished on npm: recommending npx would let whoever claims the name run code on agents' machines.
+      expect(JSON.stringify(m)).not.toContain("npx");
       expect(m.payments[0].payTo).toBe(ADDRESSES.texelCredits);
       expect(m.endpoints.map((e: { path: string }) => e.path)).toContain("/api/v1/tx/mint");
 

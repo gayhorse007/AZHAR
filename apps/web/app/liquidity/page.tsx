@@ -49,7 +49,7 @@ export default function Liquidity() {
           {SKUS.map((s, i) => {
             const st = data?.[i];
             const ready = !!st && st.polAccrued > 0n && st.polAccrued >= st.polThreshold;
-            const pct = st && st.polThreshold > 0n ? Number((st.polAccrued * 100n) / st.polThreshold) : 0;
+            const pct = st && st.polThreshold > 0n ? Number((st.polAccrued * 10_000n) / st.polThreshold) / 100 : 0;
             const hasPool = !!st && st.pool !== ZERO;
             return (
               <div key={s.symbol} className="glass glass-hover flex flex-col gap-6">

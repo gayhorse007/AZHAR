@@ -8,6 +8,9 @@ import { SkuIcon } from "@/components/SkuIcon";
 import { useVaultStates } from "@/lib/hooks";
 import { age, credits, hours18, usd, utc } from "@/lib/format";
 
+/** CreditVault.DEAD_SHARES: locked forever by a SKU's first mint, so its supply never returns to zero. */
+const DEAD_SHARES = 1_000n;
+
 function Kpi({ label, value, sub, warn }: { label: string; value: string; sub?: string; warn?: boolean }) {
   return (
     <div className="min-w-0">
@@ -27,8 +30,8 @@ function CreditCard({ symbol, gpu, state }: { symbol: string; gpu: string; state
   const tvl = state ? state.reserve + state.polAccrued : undefined;
   const polPct = state && state.polThreshold > 0n ? Math.min(100, Number((state.polAccrued * 10_000n) / state.polThreshold) / 100) : 0;
   const stale = !!state && !state.reference.fresh;
-  // Nothing minted and no POL yet: tuck the all-zero rows into one compact line.
-  const empty = !!state && state.supply === 0n && state.polDeployed === 0n;
+  // Nothing circulating (only the locked dead shares can remain) and no POL yet: one compact line instead of zeros.
+  const empty = !!state && state.supply <= DEAD_SHARES && state.polDeployed === 0n;
   return (
     <div className="glass glass-hover flex flex-col gap-6">
       <div className="flex items-center justify-between gap-3">
@@ -67,7 +70,7 @@ function CreditCard({ symbol, gpu, state }: { symbol: string; gpu: string; state
             <Stat label="Mint/redeem fee" value={`${(state.feeBps / 100).toFixed(2)}%`} />
           </div>
           <div className="num flex flex-wrap gap-x-3 gap-y-1 rounded-xl bg-ink/[0.04] px-3.5 py-2.5 text-xs text-mute">
-            <span className="font-semibold text-ink">Not minted yet</span>
+            <span className="font-semibold text-ink">None in circulation</span>
             <span>Reserve ${usd(state.reserve)}</span>
             <span>{state.uniswap ? `Pool $${usd(state.uniswap.priceUsdgPerCredit, 4)}` : "No pool"}</span>
             <span>

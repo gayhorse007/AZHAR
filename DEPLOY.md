@@ -293,7 +293,7 @@ challenge). Quick check: `curl.exe -s "$api/.well-known/x402"`.
 
 The manifest's `mcp.url` is absolute (built from `x-forwarded-proto` and `Host`), and `mcp.auth` says a bearer token
 is needed when `MCP_AUTH_TOKEN` is set (the token itself is never shown). Agents without a token can run the same
-tools locally with `npx -y azhar-mcp` (see "Quick start for agents" in README.md).
+tools locally from a checkout (see "Quick start for agents" in README.md).
 
 **Remote MCP clients** connect to `$api/mcp` (Streamable HTTP, stateless, POST only) with the header
 `Authorization: Bearer <MCP_AUTH_TOKEN>`. Example client config:

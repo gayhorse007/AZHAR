@@ -26,11 +26,11 @@ curl -s https://api.azhar.trade/.well-known/x402
 **2. Local MCP over stdio (one line).** Read-only by default: tools return unsigned transactions for your own wallet.
 
 ```json
-{ "mcpServers": { "azhar": { "command": "npx", "args": ["-y", "azhar-mcp"] } } }
+{ "mcpServers": { "azhar": { "command": "node", "args": ["/path/to/AZHAR/packages/mcp/dist/index.js"] } } }
 ```
 
-`npx -y azhar-mcp` works once the `azhar-mcp` package is published to npm. Until then, build it from this repo
-(`pnpm --filter azhar-mcp build`) and use `"command": "node", "args": ["packages/mcp/dist/index.js"]`.
+Build it from this repo first: `pnpm install`, `pnpm --filter @azhar/sdk build`, `pnpm --filter azhar-mcp build`. The
+`azhar-mcp` package is not on npm yet, so do not run `npx azhar-mcp`: until it is published, that name is not ours.
 
 **3. Remote MCP over HTTP.** The hosted server speaks stateless Streamable HTTP at `/mcp` (POST only) and requires a
 bearer token from the operator:
@@ -153,7 +153,7 @@ const txs = [buildApproveUsdg(100_000_000n, cfg), buildMint({ sku: "AION", usdgI
 `packages/mcp` is the npm package `azhar-mcp` (bin `azhar-mcp`). Its build bundles `@azhar/sdk` into
 `dist/index.js` and `dist/server.js` with esbuild, so the published package has no workspace dependency;
 `azhar-mcp --help` prints usage to stderr. To publish, run `pnpm publish` from `packages/mcp` (pnpm rewrites the
-`workspace:` dev dependency). Config, after publishing or from a local build:
+`workspace:` dev dependency). Config, once published:
 
 ```json
 {
