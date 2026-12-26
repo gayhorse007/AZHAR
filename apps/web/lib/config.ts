@@ -13,7 +13,7 @@ const tokenEnv = process.env.NEXT_PUBLIC_AZHAR_TOKEN?.trim();
 
 /** $AZHAR token: NEXT_PUBLIC_AZHAR_TOKEN at build time, else this address. The only place it is set. */
 export const AZHAR_TOKEN: Address =
-  tokenEnv && isAddress(tokenEnv) ? tokenEnv : "0x75Aa42172fA9fD7FF47c04C3eeA2B61ddF33384A";
+  tokenEnv && isAddress(tokenEnv) ? tokenEnv : "0xC40bc2D7201fef22f7bE5bD1e06F08F205ceC80A";
 export const AZHAR_TOKEN_URL = `https://robinhoodchain.blockscout.com/token/${AZHAR_TOKEN}`;
 
 export const RPC_URL = process.env.NEXT_PUBLIC_RH_RPC_URL || "https://rpc.mainnet.chain.robinhood.com";
